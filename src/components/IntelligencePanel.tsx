@@ -113,7 +113,7 @@ export function IntelligencePanel({
         role="dialog"
         aria-modal="true"
         aria-label="Intel Dossier"
-        className="relative flex h-full w-full flex-col border-l border-white/15 bg-[#050810]/95 shadow-[-24px_0_60px_rgba(0,0,0,0.85)] sm:w-[420px]"
+        className="hud-glass relative flex h-full w-full flex-col border-y-0 border-r-0 shadow-[-24px_0_60px_rgba(0,0,0,0.85)] sm:w-[420px]"
       >
         {/* Drawer header */}
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">

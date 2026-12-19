@@ -59,7 +59,7 @@ export function ControlStrip({
   ];
 
   return (
-    <header className="pointer-events-auto relative z-20 border-b border-white/10 bg-black/55 px-3 py-2 lg:flex lg:h-[52px] lg:items-center lg:justify-between lg:px-5 lg:py-0">
+    <header className="hud-glass pointer-events-auto relative z-20 border-x-0 border-t-0 px-3 py-2 lg:flex lg:h-[52px] lg:items-center lg:justify-between lg:px-5 lg:py-0">
       {/* Mobile layout (< lg) */}
       <div className="flex flex-col gap-2 lg:hidden">
         <div className="flex items-center justify-between gap-2">

@@ -470,3 +470,26 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - `npx vitest run --reporter=dot` → **140 passed / 140** (11 files).
 - `npm run build` → OK (first-screen JS `394.01 kB` / `127.79 kB` gzip, CSS `41.24 kB` / `7.62 kB` gzip; lazy `SpaceScene3D` `554.93 kB` / `139.98 kB` gzip; lazy `asteroids-cad`, `csvImport`, `sample-messy` intact). Built with `RAYON_NUM_THREADS=1` and `NODE_OPTIONS=--max-old-space-size=1024`.
 - Zero backend/logic/test edits. No browser automation run.
+
+---
+
+## Phase 9.1 — Cinematic 3D Polish, Zoom & Click-to-Select Earth (Branch: `ui-overhaul`)
+
+**Commit:** `feat(ui): add cinematic 3D lighting, zoom, aerospace reticle, and click-to-select Earth`
+
+### Built
+- **GetLayers 3-Layer Depth & Specular Glass (`src/index.css`, `src/App.tsx`, `ControlStrip.tsx`, `IntelligencePanel.tsx`):** Obsidian `#03050a` base + masked telemetry dot-matrix grid (`opacity: 0.35`) + dataset-reactive radial nebula blooms (`data-theme-mode`) behind a transparent WebGL canvas (`alpha: true`); `.hud-glass` smoked specular glass on floating HUD surfaces (zero `backdrop-filter` / zero CSS 3D transform on `<ChartCanvas>` / `<SketchLayer>`); luminous cyan-to-mint `.cta-draw-pill` for `✦ DRAW IT FIRST`.
+- **`src/components/OrbitalIntro.tsx`:** Once-per-session ~760 ms circular orbital aperture reveal (`sc5_intro_seen`, skip on click/key or `prefers-reduced-motion`).
+- **`src/components/SpaceScene3D.tsx`:**
+  - Framing pulled back to `z = 5.4` (`FOV = 42`) with smooth lerped zoom (`[3.2, 8.5]`, `Shift+Scroll` / wheel over canvas, floating `+`/`−`/`Reset` micro-controls + hint).
+  - Downloaded `public/textures/earth-clouds.png` (`226.1 kB`); independent slowly rotating cloud shell (`opacity: 0.34`).
+  - `MeshPhongMaterial` specular ocean sheen (`shininess: 22`, `#2a4d6e`), 3-point lighting rig (warm-white sun `2.6`, cool-blue rim `0.9`, hemisphere `0.45`), double-layer Fresnel atmosphere (sharp `FrontSide` limb + seamless `BackSide` halo), 2 persistent glowing orbital arcs with traveling nodes.
+  - Replaced flat dot pin with a crisp 3D aerospace target reticle (core dot + 2 thin pulsing concentric rings + outward laser tick).
+  - Added click-vs-drag (`< 6px`) `THREE.Raycaster` onto `earthMesh` with verified `vec3ToLatLon` round-trip (`19.076, 72.877 → 19.08, 72.88`) and `cursor: crosshair` hover feedback.
+- **`src/App.tsx`:** Wired `onSelectLocation` to switch to `city` mode, select coordinates immediately via `citySelectionFromPlace` with formatted coords, and non-blockingly reverse-geocode via `api.bigdatacloud.net` (4 s timeout, silent fallback).
+
+### Verified
+- `vec3ToLatLon(latLonToVec3(...))` round-trip verified via Node (Mumbai `19.076, 72.877 → 19.08, 72.88`; NYC, Tokyo, Sydney exact).
+- `npx tsc --noEmit` → clean.
+- `npx vitest run --reporter=dot` → **140 passed / 140** (11 files).
+- `npm run build` → OK (first-screen JS `397.23 kB` / `128.96 kB` gzip, CSS `44.63 kB` / `8.51 kB` gzip; lazy `SpaceScene3D` `562.45 kB` / `141.73 kB` gzip; lazy `asteroids-cad`, `csvImport`, `sample-messy` intact).

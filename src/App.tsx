@@ -48,7 +48,15 @@ import {
   type CuratedId,
   type EarthSeriesId,
 } from './datasets/registry';
-import { DEFAULT_CITY, initialCitySelection, useCityDataset, type CityLoadState, type CitySelection } from './hooks/useDataset';
+import {
+  DEFAULT_CITY,
+  citySelectionFromPlace,
+  initialCitySelection,
+  useCityDataset,
+  type CityLoadState,
+  type CitySelection,
+} from './hooks/useDataset';
+import { OrbitalIntro } from './components/OrbitalIntro';
 import { useExplainer, type ExplainerSource, type ExplainerStatus } from './hooks/useExplainer';
 import { useJargonLabels, type JargonState } from './hooks/useJargonLabels';
 import { maskDatasetForReveal, useSketch, type ChartMode } from './hooks/useSketch';
@@ -93,6 +101,13 @@ export interface JargonPanelState {
   entries: { header: string; label: JargonLabel }[];
   status: JargonState['status'];
   source: JargonState['source'];
+}
+
+// Formats geographic coordinates cleanly: e.g. "35.68°N, 139.65°E"
+function formatCoords(lat: number, lon: number): string {
+  const ns = lat >= 0 ? 'N' : 'S';
+  const ew = lon >= 0 ? 'E' : 'W';
+  return `${Math.abs(lat).toFixed(2)}°${ns}, ${Math.abs(lon).toFixed(2)}°${ew}`;
 }
 
 function datasetEyebrow(dataset: ScienceDataset): string {
@@ -618,7 +633,7 @@ function ExplorerWorkspace({
             {/* Upper-Right SOF-3 Intel Inset */}
             <aside
               aria-label="SOF-3 Intelligence summary"
-              className="pointer-events-auto w-full border border-white/15 bg-black/75 p-3.5 sm:w-[300px]"
+              className="hud-glass pointer-events-auto w-full p-3.5 sm:w-[300px]"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="telemetry-eyebrow">SOF-3 · BRIEF</span>
@@ -666,7 +681,7 @@ function ExplorerWorkspace({
           </div>
 
           {/* Bottom Full-Width Telemetry Dock */}
-          <div className="pointer-events-auto mt-auto border-t border-white/10 bg-black/85 px-3 py-3 lg:px-6">
+          <div className="hud-glass pointer-events-auto mt-auto border-x-0 border-b-0 px-3 py-3 lg:px-6">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:gap-6">
               {/* Left: Giant tabular monospace hero readout */}
               <div className="shrink-0 lg:w-[220px]">
@@ -698,7 +713,7 @@ function ExplorerWorkspace({
                     onModeChange('explore');
                     onViewChange('studio');
                   }}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 border border-white/25 bg-black px-3 py-2 font-mono text-[11px] font-medium tracking-wider text-ink uppercase transition-colors hover:border-white/55 hover:bg-white/5"
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 border border-white/25 bg-black/60 px-3 py-2 font-mono text-[11px] font-medium tracking-wider text-ink uppercase transition-colors hover:border-white/55 hover:bg-white/5"
                 >
                   <Maximize2 size={12} aria-hidden="true" />
                   Expand Chart
@@ -706,7 +721,7 @@ function ExplorerWorkspace({
                 <button
                   type="button"
                   onClick={onOpenDrawStudio}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 bg-accent px-3 py-2.5 font-mono text-[11px] font-bold tracking-wider text-black uppercase shadow-[0_0_24px_-4px_rgba(56,189,248,0.85)] transition-all hover:bg-white"
+                  className="cta-draw-pill inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-2.5 font-mono text-[11px] font-bold tracking-wider uppercase"
                 >
                   <PencilLine size={13} aria-hidden="true" />
                   ✦ Draw It First
@@ -772,9 +787,9 @@ function ExplorerWorkspace({
                     type="button"
                     aria-pressed={mode === 'draw'}
                     onClick={() => onModeChange('draw')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[10px] font-bold tracking-wider uppercase transition-colors ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[10px] font-bold tracking-wider uppercase transition-all ${
                       mode === 'draw'
-                        ? 'bg-accent text-black shadow-[0_0_16px_-2px_rgba(56,189,248,0.8)]'
+                        ? 'cta-draw-pill rounded-full'
                         : 'text-accent hover:bg-accent/15'
                     }`}
                   >
@@ -869,7 +884,7 @@ function ExplorerWorkspace({
                       type="button"
                       onClick={sketch.reveal}
                       disabled={!sketch.canReveal}
-                      className="inline-flex items-center gap-1.5 bg-accent px-3.5 py-1.5 font-mono text-[10px] font-bold tracking-wider text-black uppercase shadow-[0_0_18px_-4px_rgba(56,189,248,0.8)] transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+                      className="cta-draw-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-mono text-[10px] font-bold tracking-wider uppercase disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:transform-none"
                     >
                       <Eye size={12} aria-hidden="true" />
                       Reveal Reality
@@ -1017,6 +1032,56 @@ export function App() {
 
   const { dataset: cityDataset, load: cityLoad } = useCityDataset(city);
 
+  // Click-anywhere-on-Earth handler: instant coordinate selection + non-blocking reverse-geocode label
+  const reverseGeoAbortRef = useRef<AbortController | null>(null);
+  const handleSelectGlobeLocation = useCallback(({ lat, lon }: { lat: number; lon: number }) => {
+    reverseGeoAbortRef.current?.abort();
+    const coordLabel = formatCoords(lat, lon);
+    const nextSelection = citySelectionFromPlace({
+      name: coordLabel,
+      latitude: lat,
+      longitude: lon,
+    });
+    setDatasetId('city');
+    setCity(nextSelection);
+
+    const controller = new AbortController();
+    reverseGeoAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 4000);
+
+    fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`,
+      { signal: controller.signal },
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: Record<string, unknown> | null) => {
+        if (!data || controller.signal.aborted) return;
+        const locality =
+          (typeof data.city === 'string' && data.city.trim()) ||
+          (typeof data.locality === 'string' && data.locality.trim()) ||
+          (typeof data.principalSubdivision === 'string' && data.principalSubdivision.trim()) ||
+          '';
+        const country = typeof data.countryName === 'string' ? data.countryName.trim() : '';
+        const oceanInfo = data.localityInfo as { informative?: { name?: string }[] } | undefined;
+        const oceanName = oceanInfo?.informative?.[0]?.name?.trim() || '';
+        const resolvedName = locality || oceanName;
+        if (!resolvedName) return;
+        setCity((prev) =>
+          prev.key === nextSelection.key
+            ? { ...prev, name: resolvedName, country: country || undefined }
+            : prev,
+        );
+      })
+      .catch(() => {
+        // Silent fallback: keep crisp coordinate label.
+      })
+      .finally(() => {
+        window.clearTimeout(timeoutId);
+      });
+  }, []);
+
+  useEffect(() => () => reverseGeoAbortRef.current?.abort(), []);
+
   const [asteroids, setAsteroids] = useState<ScienceDataset | null>(null);
   const [asteroidsFailed, setAsteroidsFailed] = useState(false);
 
@@ -1108,17 +1173,30 @@ export function App() {
     : null;
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-black text-ink">
+    <div
+      data-theme-mode={datasetId}
+      className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#03050a] text-ink"
+    >
+      {/* GetLayers 3-Layer Depth: Base telemetry dot grid + volumetric nebula blooms behind WebGL */}
+      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none" aria-hidden="true">
+        <div className="obs-dot-grid absolute inset-0 opacity-35" />
+        <div className="obs-nebula-a absolute -top-44 -left-32 h-[620px] w-[620px] rounded-full transition-colors duration-700" />
+        <div className="obs-nebula-b absolute right-[-12%] bottom-[-18%] h-[660px] w-[660px] rounded-full transition-colors duration-700" />
+      </div>
+
       {/* Persistent full-viewport lazy 3D WebGL scene */}
-      <Suspense fallback={<div className="fixed inset-0 z-0 bg-black" aria-hidden="true" />}>
+      <Suspense fallback={<div className="fixed inset-0 z-0 bg-transparent" aria-hidden="true" />}>
         <SpaceScene3D
           mode={datasetId}
           horizonMode={view === 'studio'}
           lat={dataset?.place?.latitude ?? 19.076}
           lon={dataset?.place?.longitude ?? 72.877}
           sunspotsActive={datasetId === 'earth-sun' && overlay}
+          onSelectLocation={handleSelectGlobeLocation}
         />
       </Suspense>
+
+      <OrbitalIntro />
 
       {/* Top Frameless Hairline Bar */}
       <ControlStrip

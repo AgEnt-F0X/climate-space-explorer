@@ -56,7 +56,8 @@ import {
   type CityLoadState,
   type CitySelection,
 } from './hooks/useDataset';
-import { OrbitalIntro } from './components/OrbitalIntro';
+import { OrbitalIntro, markIntroSeen, shouldPlayIntro } from './components/OrbitalIntro';
+import { playLaunchAudio, playTelemetryTick } from './utils/spaceAudio';
 import { useExplainer, type ExplainerSource, type ExplainerStatus } from './hooks/useExplainer';
 import { useJargonLabels, type JargonState } from './hooks/useJargonLabels';
 import { maskDatasetForReveal, useSketch, type ChartMode } from './hooks/useSketch';
@@ -314,6 +315,8 @@ interface ExplorerWorkspaceProps {
   coach: CoachTip | null;
   onModeChange: (mode: ChartMode) => void;
   onOpenDrawStudio: () => void;
+  onCityDeltaChange: (delta: string) => void;
+  soundOn: boolean;
 }
 
 function ExplorerWorkspace({
@@ -346,6 +349,8 @@ function ExplorerWorkspace({
   coach,
   onModeChange,
   onOpenDrawStudio,
+  onCityDeltaChange,
+  soundOn,
 }: ExplorerWorkspaceProps) {
   const active = getSeries(dataset, dataset.activeSeriesId) ?? dataset.series[0];
   const perYear = getSeries(dataset, 'approachesPerYear');
@@ -555,6 +560,10 @@ function ExplorerWorkspace({
     ? formatChange(deltaObj.change, stats.unit)
     : formatChange(stats.last.y - stats.first.y, stats.unit);
 
+  useEffect(() => {
+    onCityDeltaChange(kpiDeltaValue);
+  }, [kpiDeltaValue, onCityDeltaChange]);
+
   const hasPins = visiblePins.length > 0;
   const asteroidsAutoSwitched = view === 'studio' && mode === 'draw' && dataset.activeSeriesId === 'approachesPerYear';
 
@@ -630,10 +639,10 @@ function ExplorerWorkspace({
               )}
             </div>
 
-            {/* Upper-Right SOF-3 Intel Inset */}
+            {/* Upper-Right SOF-3 Intel Inset (Chamfered Avionics Panel) */}
             <aside
               aria-label="SOF-3 Intelligence summary"
-              className="hud-glass pointer-events-auto w-full p-3.5 sm:w-[300px]"
+              className="hud-glass hud-chamfer pointer-events-auto relative w-full border-t-accent/60 p-3.5 sm:w-[300px]"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="telemetry-eyebrow">SOF-3 · BRIEF</span>
@@ -882,7 +891,10 @@ function ExplorerWorkspace({
                   {!sketch.revealed && (
                     <button
                       type="button"
-                      onClick={sketch.reveal}
+                      onClick={() => {
+                        if (soundOn) playTelemetryTick();
+                        sketch.reveal();
+                      }}
                       disabled={!sketch.canReveal}
                       className="cta-draw-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-mono text-[10px] font-bold tracking-wider uppercase disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:transform-none"
                     >
@@ -994,6 +1006,46 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('brief');
   const [coachDismissed, setCoachDismissed] = useState(() => isCoachDismissed());
+  const [introActive, setIntroActive] = useState(() => shouldPlayIntro());
+  const [introKey, setIntroKey] = useState(0);
+  const [soundOn, setSoundOn] = useState(false);
+  const [cityDelta, setCityDelta] = useState('');
+  const introProgressListenerRef = useRef<((p: number) => void) | null>(null);
+
+  const finishIntro = useCallback(() => {
+    markIntroSeen();
+    setIntroActive(false);
+  }, []);
+
+  const handleReplayLaunch = useCallback(() => {
+    setView('observatory');
+    setDrawerOpen(false);
+    setIntroKey((k) => k + 1);
+    setIntroActive(true);
+    if (soundOn) playLaunchAudio();
+  }, [soundOn]);
+
+  const handleDatasetChange = useCallback(
+    (next: DatasetView) => {
+      // Stale intro guard: switching datasets immediately ends any active launch sequence
+      if (introActive) finishIntro();
+      setDatasetId(next);
+      if (soundOn) playTelemetryTick();
+    },
+    [introActive, finishIntro, soundOn],
+  );
+
+  const handleToggleSound = useCallback(() => {
+    setSoundOn((prev) => {
+      const next = !prev;
+      if (next) playTelemetryTick();
+      return next;
+    });
+  }, []);
+
+  const handleIntroFrame = useCallback((p: number) => {
+    introProgressListenerRef.current?.(p);
+  }, []);
 
   const lastCuratedRef = useRef<CuratedId>(prefs?.datasetId ?? DEFAULT_PREFERENCES.datasetId);
   useEffect(() => {
@@ -1032,7 +1084,7 @@ export function App() {
 
   const { dataset: cityDataset, load: cityLoad } = useCityDataset(city);
 
-  // Click-anywhere-on-Earth handler: instant coordinate selection + non-blocking reverse-geocode label
+  // Click-anywhere-on-Earth handler: instant coordinate selection + graceful ocean/remote reverse-geocode
   const reverseGeoAbortRef = useRef<AbortController | null>(null);
   const handleSelectGlobeLocation = useCallback(({ lat, lon }: { lat: number; lon: number }) => {
     reverseGeoAbortRef.current?.abort();
@@ -1044,6 +1096,7 @@ export function App() {
     });
     setDatasetId('city');
     setCity(nextSelection);
+    if (soundOn) playTelemetryTick();
 
     const controller = new AbortController();
     reverseGeoAbortRef.current = controller;
@@ -1064,8 +1117,7 @@ export function App() {
         const country = typeof data.countryName === 'string' ? data.countryName.trim() : '';
         const oceanInfo = data.localityInfo as { informative?: { name?: string }[] } | undefined;
         const oceanName = oceanInfo?.informative?.[0]?.name?.trim() || '';
-        const resolvedName = locality || oceanName;
-        if (!resolvedName) return;
+        const resolvedName = locality || (oceanName ? oceanName : `Ocean Sector · ${coordLabel}`);
         setCity((prev) =>
           prev.key === nextSelection.key
             ? { ...prev, name: resolvedName, country: country || undefined }
@@ -1073,12 +1125,12 @@ export function App() {
         );
       })
       .catch(() => {
-        // Silent fallback: keep crisp coordinate label.
+        // Silent fallback: keep crisp coordinate label (ERA5 covers ocean & land globally).
       })
       .finally(() => {
         window.clearTimeout(timeoutId);
       });
-  }, []);
+  }, [soundOn]);
 
   useEffect(() => () => reverseGeoAbortRef.current?.abort(), []);
 
@@ -1175,39 +1227,63 @@ export function App() {
   return (
     <div
       data-theme-mode={datasetId}
-      className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#03050a] text-ink"
+      className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#050914] text-ink"
     >
       {/* GetLayers 3-Layer Depth: Base telemetry dot grid + volumetric nebula blooms behind WebGL */}
       <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none" aria-hidden="true">
         <div className="obs-dot-grid absolute inset-0 opacity-35" />
-        <div className="obs-nebula-a absolute -top-44 -left-32 h-[620px] w-[620px] rounded-full transition-colors duration-700" />
-        <div className="obs-nebula-b absolute right-[-12%] bottom-[-18%] h-[660px] w-[660px] rounded-full transition-colors duration-700" />
+        <div className="obs-nebula-a absolute -top-44 -left-32 h-[640px] w-[640px] rounded-full transition-colors duration-700" />
+        <div className="obs-nebula-b absolute right-[-12%] bottom-[-18%] h-[680px] w-[680px] rounded-full transition-colors duration-700" />
       </div>
 
-      {/* Persistent full-viewport lazy 3D WebGL scene */}
+      {/* Subtle Outer Live Orbital Feed Frame (hidden on <768px) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-[10px] z-30 hidden border border-white/[0.06] md:block"
+      >
+        <span className="absolute -top-px -left-px h-3 w-3 border-t border-l border-[#ff3b30]/55" />
+        <span className="absolute -top-px -right-px h-3 w-3 border-t border-r border-[#ff3b30]/55" />
+        <span className="absolute -bottom-px -left-px h-3 w-3 border-b border-l border-[#ff3b30]/55" />
+        <span className="absolute -right-px -bottom-px h-3 w-3 border-r border-b border-[#ff3b30]/55" />
+      </div>
+
+      {/* Persistent full-viewport lazy 3D WebGL scene (single context for launch + Earth) */}
       <Suspense fallback={<div className="fixed inset-0 z-0 bg-transparent" aria-hidden="true" />}>
         <SpaceScene3D
           mode={datasetId}
           horizonMode={view === 'studio'}
           lat={dataset?.place?.latitude ?? 19.076}
           lon={dataset?.place?.longitude ?? 72.877}
+          cityName={dataset?.place?.name ?? DEFAULT_CITY.name}
+          cityDelta={cityDelta}
           sunspotsActive={datasetId === 'earth-sun' && overlay}
+          introActive={introActive}
+          introKey={introKey}
+          onIntroFrame={handleIntroFrame}
+          onIntroComplete={finishIntro}
           onSelectLocation={handleSelectGlobeLocation}
         />
       </Suspense>
 
-      <OrbitalIntro />
+      <OrbitalIntro
+        active={introActive}
+        progressListenerRef={introProgressListenerRef}
+        onSkip={finishIntro}
+      />
 
-      {/* Top Frameless Hairline Bar */}
+      {/* Top Frameless Avionics Hairline Bar */}
       <ControlStrip
         datasetId={datasetId}
-        onDatasetId={setDatasetId}
+        onDatasetId={handleDatasetChange}
         cityName={dataset?.place?.name ?? DEFAULT_CITY.name}
         tier={tier}
         onTier={setTier}
         csv={stripCsv}
         onUploadClick={() => setCsvOpen(true)}
         studioActive={view === 'studio'}
+        onReplayLaunch={handleReplayLaunch}
+        soundOn={soundOn}
+        onToggleSound={handleToggleSound}
       />
 
       {/* 3-State HUD Overlay (pointer-events-none wrapper lets users drag the 3D globe in open space) */}
@@ -1243,6 +1319,8 @@ export function App() {
             coach={coach}
             onModeChange={handleModeChange}
             onOpenDrawStudio={openDrawStudio}
+            onCityDeltaChange={setCityDelta}
+            soundOn={soundOn}
           />
         ) : (
           <PendingView failed={asteroidsFailed} onRetry={loadAsteroids} />

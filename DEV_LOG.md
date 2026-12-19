@@ -493,3 +493,20 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - `npx tsc --noEmit` → clean.
 - `npx vitest run --reporter=dot` → **140 passed / 140** (11 files).
 - `npm run build` → OK (first-screen JS `397.23 kB` / `128.96 kB` gzip, CSS `44.63 kB` / `8.51 kB` gzip; lazy `SpaceScene3D` `562.45 kB` / `141.73 kB` gzip; lazy `asteroids-cad`, `csvImport`, `sample-messy` intact).
+
+---
+
+## Phase 10 — PortalGL Rocket Launch, Orbital Avionics HUD & Live Telemetry (Branch: `ui-overhaul`)
+
+**Commit:** `feat(ui): add 3D rocket launch sequence, orbital satellite, projected pin HUD, and avionics frame`
+
+### Built
+- **Single-WebGL 3D Rocket Launch Sequence (`SpaceScene3D.tsx`, `OrbitalIntro.tsx`):** Procedural 2-stage rocket (`stage1Group` NASA roll-pattern booster, interstage collar, 4 fins, 3 engine bells, flickering orange-gold plume + `stage2Group` payload fairing, cyan band, ion/plasma thruster) with dropping vector gantry lattice and 140-streak Z-axis warp burst. Seamless 2600 ms 3-beat choreography (ignition/liftoff → pitch-over & stage separation at `p=0.48` → 3-pane chamfered spacecraft cockpit window aperture reveal into live Earth). Zero React `setState` inside `rAF` (direct DOM-ref sync for countdown, stage tags, progress bar, and cockpit mask); `SKIP [ESC]`, dataset-switch cancel, `prefers-reduced-motion` skip, and `↻ LAUNCH` replay button.
+- **Live 3D Scene Upgrades (`SpaceScene3D.tsx`):** Procedural Climate Sentinel satellite (hex bus, solar wings, pulsing beacon, trail) orbiting Earth; throttled ~60 ms hover raycast with secondary signal-red surface ring and live DOM-ref cursor readout (`CURSOR · lat/lon · CLICK TO SAMPLE`); strict drag-vs-click guard (`< 5px`, `< 350ms`); 3D-to-2D projected city callout leader line with backface dot-product fade and edge clamping; 2-octave animated plasma turbulence Sun shader + 180 streaming solar-wind particles (`sunspotsActive`); 4 high-contrast signal-red/cyan asteroid threat orbits; elevated `y=0.24` framing & zoom `[3.4, 8.2]`; full StrictMode disposal.
+- **PortalGL Avionics HUD & Optional Audio (`src/index.css`, `src/utils/spaceAudio.ts`, `ControlStrip.tsx`, `IntelligencePanel.tsx`, `App.tsx`):** Chamfered `.hud-chamfer` / `.hud-chamfer-sm` geometry; subtle 10 px inset outer orbital feed frame with `#ff3b30` corner brackets (hidden `< 768px`); `● LIVE · ERA5 / SOLAR / CNEOS / CSV` pill; `SOUND: OFF / ON` toggle driving pure Web Audio API ticks and launch rumble (default OFF); graceful `Ocean Sector · lat, lon` fallback label on remote/ocean clicks.
+
+### Verified
+- `node ./node_modules/typescript/bin/tsc --noEmit` → clean.
+- `npx vitest run --reporter=dot` → **140 passed / 140** (11 files).
+- `npm run build` → OK (first-screen JS `407.51 kB` / `131.96 kB` gzip, CSS `48.10 kB` / `9.04 kB` gzip; lazy `SpaceScene3D` `578.96 kB` / `146.48 kB` gzip; lazy `asteroids-cad`, `csvImport`, `sample-messy` intact).
+- Zero backend/math/test edits. No browser automation run.

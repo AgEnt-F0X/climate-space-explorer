@@ -132,7 +132,7 @@ function BirthYearBox({
         disabled={disabled}
         value={disabled ? '' : birthYear.raw}
         onChange={(event) => onBirthYear(event.target.value)}
-        placeholder={compact ? '2009' : 'e.g. 2009'}
+        placeholder={compact ? '2008' : 'e.g. 2008'}
         aria-label="Birth year"
         aria-invalid={birthYear.error !== null}
         aria-describedby={note ? 'birth-year-note' : undefined}

@@ -23,6 +23,7 @@ import {
   cityDatasetFor,
   citySelectionFromPlace,
   DEFAULT_CITY,
+  initialCitySelection,
   OFFLINE_SNAPSHOT_NOTICE,
   type CityLoadState,
   type CitySelection,
@@ -388,6 +389,27 @@ describe('city geocoding', () => {
     expect(citySelectionFromPlace(REYKJAVIK).key).toBe(cityCacheKey(64.15, -21.94));
     expect(cityCacheKey(64.1512345, -21.939876)).toBe('64.151,-21.940');
     expect(DEFAULT_CITY.key).toBe(MUMBAI_CITY_KEY);
+  });
+
+  it('opens on the bundled 1950–2025 snapshot without any live fetch unless a saved city is already cached', async () => {
+    installLocalStorage();
+    const fetchMock = vi.fn(async (_url: string) => jsonResponse(dailyBody(1950, 2024)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const bundled = cityDatasetFor(DEFAULT_CITY, null, { status: 'idle', name: DEFAULT_CITY.name });
+    expect(bundled).toMatchObject({ id: MUMBAI_CITY_KEY, origin: 'snapshot', startYear: 1950, endYear: 2025 });
+    expect(getSeries(bundled, bundled.activeSeriesId)?.points).toHaveLength(76);
+
+    expect(initialCitySelection(null)).toEqual(DEFAULT_CITY);
+    expect(initialCitySelection(DEFAULT_CITY)).toEqual(DEFAULT_CITY);
+    // A saved city with no cached series (e.g. its load was throttled last time) must not refetch on load.
+    expect(initialCitySelection(REYKJAVIK)).toEqual(DEFAULT_CITY);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Once the user has loaded that city, the next visit reopens it — from the cache, still no network.
+    await fetchCityAnnualSeries(REYKJAVIK.key, REYKJAVIK.latitude, REYKJAVIK.longitude);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(initialCitySelection(REYKJAVIK)).toEqual(REYKJAVIK);
   });
 
   it('rejects with AbortError when the lookup is cancelled', async () => {

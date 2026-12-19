@@ -387,3 +387,65 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - Live Gemini calls were deliberately not exercised (dev server started with an empty key).
 - The default birth year 2009 happens to equal 2025 (27.16 °C) on the bundled Mumbai series, so the first-visit
   KPI reads "+0.00 °C". The numbers are correct; pick a different default year if that reads oddly.
+
+---
+
+## Phase 8 — Native Gemini Key, Live Verification & Two Quick Fixes
+
+**Commit:** `feat(verify): support native AQ Gemini key, fix Mumbai default year, and verify live AI`
+
+### Built
+- `.env.local` (git-ignored, untracked): `LLM_API_KEY` set to the AI Studio `AQ.` key through a value-blind
+  merge (the file is never read back; only variable names were printed), `LLM_BASE_URL` → native `…/v1beta/`,
+  `LLM_MODEL` → `gemini-3.5-flash-lite`. `.env.example` and `README.md` carry the same values. No secret in any
+  tracked file, shell output, or this entry.
+- `server/explainCore.ts`: `resolveUpstreamDialect` — `AQ.` keys, and Google base URLs without `/openai` (AI
+  Studio or Vertex Express; a trailing `/openai` and a leading `models/` are tolerated), call native
+  `:generateContent` with the `x-goog-api-key` header only (no bearer, no `?key=`), body `systemInstruction` +
+  `contents` + `generationConfig { responseMimeType: "application/json", temperature: 0.2 }`, reading the first
+  candidate's non-thought parts. No retry loop: a refused or failed call becomes the offline template. The
+  OpenAI-compatible path (bearer + `/chat/completions` + the `reasoning_effort` fallback) is untouched for other
+  providers. Code defaults follow the docs: `…/v1beta` + `gemini-3.5-flash-lite` — the previous default
+  `gemini-2.5-flash` now answers 404 "no longer available to new users".
+- System prompt: a reveal payload (`kind: explain` + `sketch`) now asks the model to coach the guess (score,
+  bias, slope comparison, largest-gap year). Without it both default models answered the reveal with a generic
+  trend summary that never mentioned the sketch. Questions asked after a reveal are unchanged.
+- Mumbai default birth year `2009` → `2008` (`src/utils/persistence.ts` and the control-strip placeholder).
+  2009 tied 2025 at 27.16 °C ("+0.00 °C"); 2008 is 26.71 °C → **+0.45 °C** (2007 / 2006 / 2005 = +0.09 /
+  +0.20 / +0.68 °C). A regression test keeps the default's delta ≥ +0.30 °C.
+- Initial-load Open-Meteo: Mumbai already opens on the bundled 1950–2025 snapshot (76 points) with no request.
+  Closed the one path that did fetch on load — a saved non-Mumbai city with no cached series (e.g. its load was
+  throttled on the previous visit) re-fetched live on every page load. `initialCitySelection`
+  (`src/hooks/useDataset.ts`) reopens a saved city only when its series is already in `localStorage`; otherwise
+  the page opens on Mumbai. Live fetches now happen only on an explicit search or selection.
+- Off-topic safety net: `ipl` added to `OFF_TOPIC_PATTERN`, so the offline template (and the optimistic client
+  text) also answers "This dataset doesn't cover that." to "Who won the IPL?".
+
+### Live verification (2026-12-19, `AQ.` key)
+- Endpoint: AI Studio native `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`
+  with `x-goog-api-key`. No 401/403, so Vertex Express was never needed; its URL shape is covered by a mocked
+  unit test only.
+- Model probes (trivial JSON prompt): `gemini-3.5-flash-lite` 1.27 s, `gemini-3.1-flash-lite` 1.58 s,
+  `gemini-3.5-flash` 9.8 s (198 thought tokens by default), `gemini-3.7-flash` 49.9 s, `gemini-3.6-flash`
+  71.5 s, `gemini-3.8-flash` > 75 s (timeout), `gemini-2.5-flash` 404.
+- Benchmark through the real `handleExplainCore` + Grounding Guard v2, four client-shaped payloads × 3 runs, then
+  the reveal flow × 5. Medians for explain / Q&A / reveal / jargon: `gemini-3.5-flash-lite` 1.14 / 0.75 / 0.92 /
+  1.26 s, AI + grounded 32/33 (one reveal answer fell back to the template; not reproduced in five re-runs);
+  `gemini-3.1-flash-lite` 0.94 / 0.99 / 1.04 / 1.26 s, 33/33. A speed tie, so 3.5-flash-lite is the default as
+  the newest generation with Title Case labels (3.1 returns lower-case labels). `gemini-3.5-flash` overran the
+  12 s upstream timeout on 8 of 12 calls (4/12 AI).
+- Final pass through the dev server (`vite` + `.env.local` → `POST /api/explain`): 4/4 HTTP 200, `source: "ai"`,
+  no bullet swapped, 0.8–1.5 s end to end. (1) Student explanation on Mumbai — grounded. (2) "Who won the IPL?" →
+  "This dataset doesn't cover that.", from the model. (3) Draw It First reveal — score 79, `accurate` bias,
+  0.05 vs 0.27 °C/decade, largest gap 2023 (0.69 °C). (4) `sample-messy.csv` — 7/7 AI labels (`st_teff` →
+  "Stellar temperature (K)").
+- Premise check: the OpenAI-compatible bridge also accepted this `AQ.` key as a bearer token today (HTTP 200,
+  1.1 s); the reported 400/401 did not reproduce. Native remains the route for `AQ.` keys as specified.
+
+### Verified
+- `npx tsc --noEmit` → clean. `npx vitest run --reporter=dot` → **140 passed / 140** (11 files; +10 — dialect
+  table, native request shape and headers, handler end to end with exactly one upstream call on
+  400/401/403/404/429/500, malformed / blocked / thought-part responses, Vertex and `models/` URL shapes, bridge
+  path intact, native jargon labels, coaching prompt, default-year delta, no-fetch initial city).
+- `npm run build` → OK (381.48 kB / 124.56 kB gzip first screen; lazy chunks unchanged).
+- `git ls-files | grep -i env` → `.env.example` only; `.env.local` ignored by `*.local`. Not pushed.

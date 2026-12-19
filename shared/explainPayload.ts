@@ -504,7 +504,7 @@ const fmtVal = (v: number, unit: string): string => {
 };
 
 const OFF_TOPIC_PATTERN =
-  /\b(recipe|cook|pasta|pizza|football|soccer|cricket|nba|nfl|movie|film|actor|song|lyrics|bitcoin|crypto|stock price|invest|buy|lottery|poem|joke|homework essay|write code|javascript|python|president|election|capital of|translate)\b/i;
+  /\b(recipe|cook|pasta|pizza|football|soccer|cricket|ipl|nba|nfl|movie|film|actor|song|lyrics|bitcoin|crypto|stock price|invest|buy|lottery|poem|joke|homework essay|write code|javascript|python|president|election|capital of|translate)\b/i;
 
 const JARGON_MAP: Record<string, string> = {
   tas: 'Air temperature',

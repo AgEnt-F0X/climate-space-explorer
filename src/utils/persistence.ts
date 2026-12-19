@@ -25,7 +25,8 @@ export interface Preferences {
 export const DEFAULT_PREFERENCES: Preferences = {
   datasetId: 'city',
   tier: 'student',
-  birthYear: '2009',
+  /** 2008 sits +0.45 °C below 2025 on the bundled Mumbai series (2009 tied 2025 and read "+0.00 °C"). */
+  birthYear: '2008',
   city: DEFAULT_CITY,
 };
 

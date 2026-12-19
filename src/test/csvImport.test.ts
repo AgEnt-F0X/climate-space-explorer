@@ -473,7 +473,12 @@ describe('POST /api/explain with kind = jargon', () => {
     );
 
     const mock = mockResponse();
-    await handleExplainCore(mockRequest(body), mock.res, { apiKey: 'test-key', fetchImpl });
+    // The bridge URL is spelled out: the code default is now the native Gemini API.
+    await handleExplainCore(mockRequest(body), mock.res, {
+      apiKey: 'test-key',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+      fetchImpl,
+    });
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     // The chat-completions body carries our sanitized request as the user message.
@@ -483,7 +488,7 @@ describe('POST /api/explain with kind = jargon', () => {
     expect(sent.jargonHeaders.headers).toEqual(csv.headers);
     expect(sent.jargonHeaders.sampleRows[0]['T2M_MAX']).toBe('33.8');
     expect(chatBody.messages[0].content).toContain('"labels"'); // the system prompt asks for the labels object
-    expect(JSON.stringify(sent)).not.toContain('sampleRows\":[['); // object rows, never the legacy shape
+    expect(JSON.stringify(sent)).not.toContain('sampleRows":[['); // object rows, never the legacy shape
 
     const json = mock.json<ExplainResponse>();
     expect(mock.status()).toBe(200);
@@ -492,5 +497,47 @@ describe('POST /api/explain with kind = jargon', () => {
     expect(json.labels?.anom).toEqual({ label: 'Temperature change from normal' });
     expect(json.labels?.st_teff).toEqual({ label: 'Star temperature', unit: 'K' });
     expect(Object.keys(json.labels ?? {})).toEqual(csv.headers);
+  });
+
+  it('sends the same labels request natively (x-goog-api-key, no bearer) for an AQ. key', async () => {
+    const fetchImpl = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      headline: 'Plain-English column labels',
+                      bullets: ['pl_rade is how big the planet is compared with Earth.'],
+                      labels: { pl_rade: { label: 'Planet size compared with Earth' } },
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    const mock = mockResponse();
+    await handleExplainCore(mockRequest(body), mock.res, { apiKey: 'AQ.unit-test-key', fetchImpl });
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, { headers: Record<string, string>; body: string }];
+    expect(url).toMatch(/^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\/[^/:]+:generateContent$/);
+    expect(init.headers['x-goog-api-key']).toBe('AQ.unit-test-key');
+    expect(init.headers.Authorization).toBeUndefined();
+    const nativeBody = JSON.parse(init.body);
+    expect(nativeBody.systemInstruction.parts[0].text).toContain('"labels"');
+    expect(JSON.parse(nativeBody.contents[0].parts[0].text).jargonHeaders.headers).toEqual(csv.headers);
+
+    const json = mock.json<ExplainResponse>();
+    expect(mock.status()).toBe(200);
+    expect(json.source).toBe('ai');
+    expect(json.labels?.pl_rade).toEqual({ label: 'Planet size compared with Earth', unit: 'Earth radii' });
   });
 });

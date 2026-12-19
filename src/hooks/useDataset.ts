@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DataPoint, ScienceDataset } from '../../shared/types';
-import { describeCityError, fetchCityAnnualSeries, isAbortError } from '../datasets/cityClimate';
+import { describeCityError, fetchCityAnnualSeries, hasCachedCitySeries, isAbortError } from '../datasets/cityClimate';
 import { cityCacheKey, formatPlaceName, type GeoPlace } from '../datasets/geocoding';
 import {
   buildCityDataset,
@@ -37,6 +37,15 @@ export function citySelectionFromPlace(place: GeoPlace): CitySelection {
     return { ...place, key: MUMBAI_CITY_KEY };
   }
   return { ...place, key: cityCacheKey(place.latitude, place.longitude) };
+}
+
+/**
+ * The city a fresh page opens on: the bundled city, or another saved city only when its series
+ * is already cached — so loading the page never calls Open-Meteo (only an explicit search does).
+ */
+export function initialCitySelection(saved: CitySelection | null | undefined): CitySelection {
+  if (saved && (saved.key === MUMBAI_CITY_KEY || hasCachedCitySeries(saved.key))) return saved;
+  return DEFAULT_CITY;
 }
 
 /** Guards what comes back from `localStorage` so a corrupt preference can never crash the app. */

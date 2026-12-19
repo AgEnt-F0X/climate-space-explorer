@@ -94,6 +94,11 @@ export function clearCityCache(): void {
   }
 }
 
+/** True when a previously loaded series for this city is stored, so showing it needs no network. */
+export function hasCachedCitySeries(cityKey: string): boolean {
+  return safeGetCache(cityKey) !== null;
+}
+
 async function fetchDailyWindow(
   latitude: number,
   longitude: number,

@@ -43,13 +43,17 @@ npm run dev        # http://localhost:5173
 
 Copy `.env.example` to `.env.local` for local development. `.env.local` is git-ignored.
 
-| Variable        | Required | Value                                                     |
-| --------------- | -------- | --------------------------------------------------------- |
-| `LLM_API_KEY`   | yes      | Your Google AI Studio key (starts with `AIza…`)            |
-| `LLM_BASE_URL`  | yes      | `https://generativelanguage.googleapis.com/v1beta/openai/` |
-| `LLM_MODEL`     | yes      | A Gemini model id on that endpoint, e.g. `gemini-2.5-flash` |
+| Variable        | Required | Value                                                      |
+| --------------- | -------- | ---------------------------------------------------------- |
+| `LLM_API_KEY`   | yes      | Your Google AI Studio key (`AQ.…` or legacy `AIza…`)       |
+| `LLM_BASE_URL`  | yes      | `https://generativelanguage.googleapis.com/v1beta/`         |
+| `LLM_MODEL`     | yes      | A Gemini model id on that endpoint, e.g. `gemini-3.5-flash-lite` |
 
-Optional: `LLM_REASONING_EFFORT` (`minimal` by default; sent only to Google's endpoint).
+Keys that start with `AQ.` (what AI Studio issues now) and Google base URLs without `/openai` are called through
+the native Gemini `:generateContent` API with the `x-goog-api-key` header. Other keys, or a base URL ending in
+`/openai/`, use the OpenAI-compatible chat format.
+
+Optional: `LLM_REASONING_EFFORT` (`minimal` by default; sent only on the OpenAI-compatible `/openai/` endpoint).
 
 The app still works without a key: every AI card falls back to a template generated from the same verified
 numbers, and CSV headers are translated with a built-in dictionary.

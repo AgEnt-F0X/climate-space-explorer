@@ -32,7 +32,7 @@ import {
 } from './utils/captions';
 import { formatValue } from './utils/chartMath';
 import { correlationInfo, summarizeSeries } from './utils/statsEngine';
-import { DEFAULT_CITY, useCityDataset, type CitySelection } from './hooks/useDataset';
+import { DEFAULT_CITY, initialCitySelection, useCityDataset, type CitySelection } from './hooks/useDataset';
 import { useJargonLabels, type JargonState } from './hooks/useJargonLabels';
 import { CoachLine } from './components/CoachLine';
 import {
@@ -488,7 +488,7 @@ export function App() {
   const [prefs] = useState(() => loadPreferences());
 
   const [datasetId, setDatasetId] = useState<DatasetView>(prefs?.datasetId ?? 'city');
-  const [city, setCity] = useState<CitySelection>(prefs?.city ?? DEFAULT_CITY);
+  const [city, setCity] = useState<CitySelection>(() => initialCitySelection(prefs?.city));
   const [earthSeries, setEarthSeries] = useState<EarthSeriesId>('temp');
   const [overlay, setOverlay] = useState(true);
   const [birthYear, setBirthYear] = useState(() => parseBirthYear(prefs?.birthYear ?? DEFAULT_PREFERENCES.birthYear));

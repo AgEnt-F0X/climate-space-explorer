@@ -11,7 +11,8 @@ import {
   savePreferences,
 } from '../utils/persistence';
 import { citySelectionFromPlace, DEFAULT_CITY, type CitySelection } from '../hooks/useDataset';
-import { MUMBAI_PLACE } from '../datasets/registry';
+import { MUMBAI_PLACE, buildCityDataset } from '../datasets/registry';
+import { summarizeSeries } from '../utils/statsEngine';
 
 function installLocalStorage(options: { throw?: boolean } = {}) {
   const store = new Map<string, string>();
@@ -62,13 +63,26 @@ describe('preferences persistence', () => {
     expect(loadPreferences()?.city.key).toBe(DEFAULT_CITY.key);
   });
 
+  it('defaults to a birth year whose Mumbai delta to the latest year is clearly positive', () => {
+    // 2009 read "+0.00 °C" on the first visit because it ties 2025 on the bundled series.
+    const dataset = buildCityDataset();
+    const series = dataset.series[0];
+    const stats = summarizeSeries(series.points, {
+      seriesId: series.meta.id,
+      unit: series.meta.unit,
+      birthYear: Number(DEFAULT_PREFERENCES.birthYear),
+    });
+    const delta = stats.deltaSinceYear;
+    expect(delta && !('error' in delta) ? delta.change : 0).toBeGreaterThanOrEqual(0.3);
+  });
+
   it('falls back field by field when the saved record is corrupt or was tampered with', () => {
     const valid = { datasetId: 'earth-sun', tier: 'scientist', birthYear: '2004', city: REYKJAVIK };
     expect(normalizePreferences({ ...valid, datasetId: 'csv' })).toMatchObject({ datasetId: 'city', tier: 'scientist' });
     expect(normalizePreferences({ ...valid, tier: 'wizard' })).toMatchObject({ tier: 'student' });
-    expect(normalizePreferences({ ...valid, birthYear: 'abc' })).toMatchObject({ birthYear: '2009' });
-    expect(normalizePreferences({ ...valid, birthYear: '12345' })).toMatchObject({ birthYear: '2009' });
-    expect(normalizePreferences({ ...valid, birthYear: '1899' })).toMatchObject({ birthYear: '2009' });
+    expect(normalizePreferences({ ...valid, birthYear: 'abc' })).toMatchObject({ birthYear: '2008' });
+    expect(normalizePreferences({ ...valid, birthYear: '12345' })).toMatchObject({ birthYear: '2008' });
+    expect(normalizePreferences({ ...valid, birthYear: '1899' })).toMatchObject({ birthYear: '2008' });
     expect(normalizePreferences({ ...valid, city: { key: '64.150,-21.940', name: 'x' } })).toMatchObject({ city: DEFAULT_CITY });
     // A city whose key does not match its coordinates cannot be re-fetched: ignored.
     expect(

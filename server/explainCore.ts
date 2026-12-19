@@ -15,8 +15,9 @@ import {
 } from '../shared/explainPayload';
 
 const UPSTREAM_TIMEOUT_MS = 12_000;
-const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const NATIVE_GEMINI_HOSTS = new Set(['generativelanguage.googleapis.com', 'aiplatform.googleapis.com']);
 
 /** Module-level flag: if upstream rejects `reasoning_effort` with HTTP 400, disable it for subsequent calls. */
 let reasoningEffortDisabled = false;
@@ -166,6 +167,12 @@ function buildSystemPrompt(req: ExplainRequest): string {
       ? `CRITICAL SPOILER RULE: The years after ${req.dataset.to} are hidden for a game. NEVER mention any year, value, or event after ${req.dataset.to}.`
       : `Visible window: ${req.dataset.from}–${req.dataset.to}.`;
 
+  // Without this the model summarises the series and ignores the guess it was asked to review.
+  const sketchRule =
+    req.kind === 'explain' && req.sketch
+      ? 'The user just drew a prediction of the hidden years and reality was revealed: the "sketch" object scores their guess. Coach them on it: state the score and bias, compare their slope with the actual slope, and name the year of the largest gap, using only numbers from "sketch" and "stats".'
+      : '';
+
   const qaRule =
     req.kind === 'qa'
       ? 'For questions: if the question is off-topic or asks about anything outside this dataset or visible years, set answer to "This dataset doesn\'t cover that.".'
@@ -175,6 +182,7 @@ function buildSystemPrompt(req: ExplainRequest): string {
     'You are a concise science data explainer for Climate × Space Data Explorer.',
     tierGuide,
     phaseRule,
+    sketchRule,
     'STRICT GROUNDING: Only cite numbers and years that appear verbatim in the provided JSON payload. Never invent numbers, percentages, or outside years.',
     'Respond with ONLY a valid JSON object (no markdown fences, no commentary) matching: {"headline": string, "bullets": string[] (2-3 concise bullets), "takeaway": string, "answer"?: string}.',
     qaRule,
@@ -191,11 +199,101 @@ function isGoogleHost(baseUrl: string): boolean {
   }
 }
 
+export type UpstreamDialect = 'gemini-native' | 'openai-compatible';
+
+/**
+ * Picks the wire format. `AQ.` keys (what AI Studio issues now) and any Google base URL that is
+ * not the `/openai` bridge use the native `:generateContent` REST API; everything else stays
+ * OpenAI-compatible.
+ */
+export function resolveUpstreamDialect(apiKey: string, baseUrl: string): UpstreamDialect {
+  if (apiKey.trim().startsWith('AQ.')) return 'gemini-native';
+  try {
+    const { host, pathname } = new URL(baseUrl);
+    return NATIVE_GEMINI_HOSTS.has(host) && !/\/openai(?:\/|$)/.test(pathname)
+      ? 'gemini-native'
+      : 'openai-compatible';
+  } catch {
+    return 'openai-compatible';
+  }
+}
+
+/** `models/{id}:generateContent` on AI Studio, `publishers/google/models/{id}:…` on Vertex Express. */
+function nativeGeminiEndpoint(baseUrl: string, model: string): string {
+  let base = baseUrl.trim().replace(/\/+$/, '').replace(/\/openai$/i, '');
+  try {
+    const url = new URL(base);
+    if (url.host === 'aiplatform.googleapis.com' && !/\/publishers\/google$/i.test(url.pathname)) {
+      base += '/publishers/google';
+    }
+  } catch {
+    // Not an absolute URL: used as given.
+  }
+  return `${base}/models/${model.trim().replace(/^models\//, '')}:generateContent`;
+}
+
+/** Concatenated text of the first candidate's visible parts (thought parts are skipped). */
+function nativeGeminiText(data: unknown): string | null {
+  if (!data || typeof data !== 'object' || !('candidates' in data)) return null;
+  const candidates = (data as { candidates?: unknown }).candidates;
+  if (!Array.isArray(candidates) || !candidates[0] || typeof candidates[0] !== 'object') return null;
+  const parts = (candidates[0] as { content?: { parts?: unknown } }).content?.parts;
+  if (!Array.isArray(parts)) return null;
+  const text = parts
+    .filter((part): part is { thought?: boolean; text?: unknown } => !!part && typeof part === 'object')
+    .filter((part) => part.thought !== true)
+    .map((part) => (typeof part.text === 'string' ? part.text : ''))
+    .join('');
+  return text || null;
+}
+
+/**
+ * Native Gemini REST call. The key travels in the `x-goog-api-key` header only: no bearer token,
+ * and no `?key=` query string that would end up in logs.
+ * No retry: a refused or failed call surfaces as the offline template instead of looping.
+ */
+async function callNativeGemini(
+  req: ExplainRequest,
+  options: { apiKey: string; baseUrl: string; model: string; fetchImpl: typeof fetch },
+): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  try {
+    const res = await options.fetchImpl(nativeGeminiEndpoint(options.baseUrl, options.model), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': options.apiKey,
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: buildSystemPrompt(req) }] },
+        contents: [{ role: 'user', parts: [{ text: JSON.stringify(req) }] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    return nativeGeminiText(await res.json().catch(() => null));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Calls whichever upstream dialect the key and base URL select; returns the raw model text. */
+export async function callUpstreamLlm(
+  req: ExplainRequest,
+  options: { apiKey: string; baseUrl: string; model: string; reasoningEffort: string; fetchImpl: typeof fetch },
+): Promise<string | null> {
+  return resolveUpstreamDialect(options.apiKey, options.baseUrl) === 'gemini-native'
+    ? callNativeGemini(req, options)
+    : callOpenAiCompatible(req, options);
+}
+
 /**
  * Calls the upstream OpenAI-compatible chat completions endpoint, attaches `reasoning_effort`
  * only for `generativelanguage.googleapis.com`, and retries once without it on HTTP 400.
  */
-export async function callUpstreamLlm(
+async function callOpenAiCompatible(
   req: ExplainRequest,
   options: { apiKey: string; baseUrl: string; model: string; reasoningEffort: string; fetchImpl: typeof fetch },
 ): Promise<string | null> {

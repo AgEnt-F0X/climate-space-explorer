@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ExplainRequest, ExplainResponse } from '../../shared/types';
-import { buildExplainerPayload, collectAllowedNumbers } from '../../shared/explainPayload';
+import type { ExplainRequest, ExplainResponse, SketchResult } from '../../shared/types';
+import { buildDeterministicFallback, buildExplainerPayload, collectAllowedNumbers } from '../../shared/explainPayload';
 import {
   callUpstreamLlm,
   handleExplainCore,
   resetReasoningEffortState,
+  resolveUpstreamDialect,
   sentencePassesGrounding,
   verifyAndGroundResponse,
   type BodyCarrierRequest,
@@ -140,6 +141,9 @@ describe('Payload builder & deterministic fallback', () => {
     };
     const offTopicRes = buildFallbackExplainer(offTopicReq);
     expect(offTopicRes.answer).toBe("This dataset doesn't cover that.");
+
+    const iplRes = buildFallbackExplainer({ ...offTopicReq, question: 'Who won the IPL?' });
+    expect(iplRes.answer).toBe("This dataset doesn't cover that.");
   });
 });
 
@@ -212,6 +216,208 @@ describe('reasoning_effort handling & HTTP hardening', () => {
     expect(hugeRes.status()).toBe(413);
   });
 });
+
+describe('native Gemini adapter (AQ. auth keys)', () => {
+  /** The base URL shipped before native keys: the adapter must strip the `/openai` bridge suffix. */
+  const OPENAI_BRIDGE = 'https://generativelanguage.googleapis.com/v1beta/openai/';
+  const nativeOptions = (apiKey: string, baseUrl = OPENAI_BRIDGE) => ({
+    apiKey,
+    baseUrl,
+    model: 'gemini-3.5-flash-lite',
+    reasoningEffort: 'minimal',
+  });
+
+  it('routes AQ. keys to native :generateContent with x-goog-api-key only (no bearer, no ?key=)', async () => {
+    const req = buildFallbackExplainerRequest();
+    const { calls, fetchImpl } = recordingFetch(200, {
+      candidates: [{ content: { parts: [{ text: groundedAnswer(req) }] } }],
+    });
+
+    const text = await callUpstreamLlm(req, { ...nativeOptions('AQ.unit-test-key'), fetchImpl });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
+    expect(calls[0].headers['x-goog-api-key']).toBe('AQ.unit-test-key');
+    expect(calls[0].headers.Authorization).toBeUndefined();
+    expect(calls[0].url).not.toContain('key=');
+    expect(calls[0].body).toMatchObject({
+      systemInstruction: { parts: [{ text: expect.stringContaining('STRICT GROUNDING') }] },
+      contents: [{ role: 'user', parts: [{ text: JSON.stringify(req) }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+    });
+    expect(calls[0].body).not.toHaveProperty('messages');
+    expect(calls[0].body).not.toHaveProperty('reasoning_effort');
+    expect(verifyAndGroundResponse(text, req).source).toBe('ai');
+  });
+
+  it('detects the dialect from the key prefix and the base URL', () => {
+    expect(resolveUpstreamDialect('AQ.abc', OPENAI_BRIDGE)).toBe('gemini-native');
+    expect(resolveUpstreamDialect('AQ.abc', 'https://api.openai.com/v1')).toBe('gemini-native');
+    expect(resolveUpstreamDialect('AIzaLegacy', OPENAI_BRIDGE)).toBe('openai-compatible');
+    expect(resolveUpstreamDialect('AIzaLegacy', 'https://generativelanguage.googleapis.com/v1beta/')).toBe('gemini-native');
+    expect(resolveUpstreamDialect('AIzaLegacy', 'https://aiplatform.googleapis.com/v1')).toBe('gemini-native');
+    expect(resolveUpstreamDialect('AIzaLegacy', 'not a url')).toBe('openai-compatible');
+    expect(resolveUpstreamDialect('sk-other', 'https://api.openai.com/v1')).toBe('openai-compatible');
+  });
+
+  it('serves the handler end to end on the native path and never retries a refused call', async () => {
+    const req = buildFallbackExplainerRequest();
+    const body = Buffer.from(JSON.stringify(req), 'utf8');
+
+    const post = async (fetchImpl: typeof fetch) => {
+      const mock = createMockResponse();
+      const request = Readable.from([body]) as unknown as BodyCarrierRequest;
+      request.method = 'POST';
+      request.headers = { 'content-type': 'application/json', 'content-length': String(body.length) };
+      await handleExplainCore(request, mock.res, { ...nativeOptions('AQ.unit-test-key'), fetchImpl });
+      return mock;
+    };
+
+    const live = recordingFetch(200, { candidates: [{ content: { parts: [{ text: groundedAnswer(req) }] } }] });
+    const ok = await post(live.fetchImpl);
+    expect(ok.status()).toBe(200);
+    expect(ok.json<ExplainResponse>().source).toBe('ai');
+
+    // 401/403 must surface as the offline template after exactly one call — never a retry loop.
+    for (const status of [400, 401, 403, 404, 429, 500]) {
+      const refused = recordingFetch(status, { error: { code: status, message: 'refused' } });
+      const offline = await post(refused.fetchImpl);
+      expect(refused.calls, `HTTP ${status}: upstream calls`).toHaveLength(1);
+      expect(offline.status()).toBe(200);
+      expect(offline.json<ExplainResponse>().source).toBe('fallback');
+    }
+  });
+
+  it('returns null (→ offline template) for a malformed or blocked native response and skips thought parts', async () => {
+    const req = buildFallbackExplainerRequest();
+    for (const payload of [null, {}, { candidates: [] }, { candidates: [{ content: { parts: [] } }] }, { promptFeedback: { blockReason: 'SAFETY' } }]) {
+      const { fetchImpl } = recordingFetch(200, payload);
+      expect(await callUpstreamLlm(req, { ...nativeOptions('AQ.unit-test-key'), fetchImpl })).toBeNull();
+    }
+
+    const thinking = recordingFetch(200, {
+      candidates: [{ content: { parts: [{ text: 'Let me think about this…', thought: true }, { text: groundedAnswer(req) }] } }],
+    });
+    expect(await callUpstreamLlm(req, { ...nativeOptions('AQ.unit-test-key'), fetchImpl: thinking.fetchImpl })).toBe(
+      groundedAnswer(req),
+    );
+  });
+
+  it('builds bare-native and Vertex Express URLs and tolerates a models/ prefix on the id', async () => {
+    const req = buildFallbackExplainerRequest();
+    const { calls, fetchImpl } = recordingFetch(200, { candidates: [{ content: { parts: [{ text: '{}' }] } }] });
+    const cases: [apiKey: string, baseUrl: string, model: string, endpoint: string][] = [
+      ['AIzaLegacy', 'https://generativelanguage.googleapis.com/v1beta/', 'gemini-3.5-flash-lite', 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent'],
+      ['AQ.unit-test-key', 'https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-3.5-flash-lite', 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent'],
+      ['AIzaLegacy', 'https://aiplatform.googleapis.com/v1', 'models/gemini-3.5-flash-lite', 'https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.5-flash-lite:generateContent'],
+      ['AIzaLegacy', 'https://aiplatform.googleapis.com/v1/publishers/google/', 'gemini-3.5-flash-lite', 'https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.5-flash-lite:generateContent'],
+    ];
+
+    for (const [apiKey, baseUrl, model, endpoint] of cases) {
+      await callUpstreamLlm(req, { apiKey, baseUrl, model, reasoningEffort: 'minimal', fetchImpl });
+      expect(calls.at(-1)?.url).toBe(endpoint);
+    }
+  });
+
+  it('keeps the OpenAI-compatible path (bearer token, /chat/completions) for non-AQ. keys on the bridge', async () => {
+    const req = buildFallbackExplainerRequest();
+    const { calls, fetchImpl } = recordingFetch(200, { choices: [{ message: { content: groundedAnswer(req) } }] });
+    resetReasoningEffortState();
+
+    const text = await callUpstreamLlm(req, {
+      apiKey: 'AIzaLegacy',
+      baseUrl: OPENAI_BRIDGE,
+      model: 'gemini-2.5-flash',
+      reasoningEffort: 'minimal',
+      fetchImpl,
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+    expect(calls[0].headers.Authorization).toBe('Bearer AIzaLegacy');
+    expect(calls[0].headers['x-goog-api-key']).toBeUndefined();
+    expect(calls[0].body).toMatchObject({ model: 'gemini-2.5-flash', reasoning_effort: 'minimal' });
+    expect(verifyAndGroundResponse(text, req).source).toBe('ai');
+  });
+
+  it('asks the model to coach the sketch after a reveal, and nowhere else', async () => {
+    const dataset = buildCityDataset();
+    const series = dataset.series[0];
+    const stats = summarizeSeries(series.points, { seriesId: series.meta.id, unit: series.meta.unit });
+    const sketch: SketchResult = {
+      score: 79,
+      nrmse: 0.21,
+      rmse: 0.35,
+      directionMatch: 1,
+      bias: 'accurate',
+      meanError: 0.1,
+      largestGap: { x: 2023, gap: 0.69 },
+      userSlopePerDecade: 0.08,
+      actualSlopePerDecade: 0.2,
+      hiddenStart: 1996,
+      hiddenEnd: 2025,
+      pointsDrawn: 2,
+    };
+    const build = (
+      kind: 'explain' | 'qa',
+      phase: 'explore' | 'draw-revealed',
+      withSketch: boolean,
+      question?: string,
+    ) =>
+      buildExplainerPayload({
+        kind,
+        tier: 'student',
+        dataset,
+        series,
+        stats,
+        phase,
+        sketch: withSketch ? sketch : null,
+        question,
+      });
+
+    const { calls, fetchImpl } = recordingFetch(200, { candidates: [{ content: { parts: [{ text: '{}' }] } }] });
+    const systemPromptOf = async (request: ExplainRequest) => {
+      await callUpstreamLlm(request, { ...nativeOptions('AQ.unit-test-key'), fetchImpl });
+      return String(
+        (calls.at(-1)?.body.systemInstruction as { parts: { text: string }[] }).parts[0].text,
+      );
+    };
+
+    const reveal = await systemPromptOf(build('explain', 'draw-revealed', true));
+    expect(reveal).toContain('Coach them on it');
+    expect(await systemPromptOf(build('explain', 'explore', false))).not.toContain('Coach them on it');
+    // A question asked after the reveal is still answered as a question, not forced into coaching.
+    const question = await systemPromptOf(build('qa', 'draw-revealed', true, 'Why the gap in 2023?'));
+    expect(question).not.toContain('Coach them on it');
+    expect(question).toContain("This dataset doesn't cover that.");
+  });
+});
+
+interface UpstreamCall {
+  url: string;
+  headers: Record<string, string>;
+  body: Record<string, unknown>;
+}
+
+/** `fetch` stand-in that records every upstream call and answers with `status` + `payload`. */
+function recordingFetch(status: number, payload: unknown): { calls: UpstreamCall[]; fetchImpl: typeof fetch } {
+  const calls: UpstreamCall[] = [];
+  const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({
+      url: String(url),
+      headers: (init?.headers ?? {}) as Record<string, string>,
+      body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+    });
+    return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } });
+  });
+  return { calls, fetchImpl: fetchImpl as unknown as typeof fetch };
+}
+
+/** A model answer built from the request's own numbers, so it passes the grounding guard by construction. */
+function groundedAnswer(req: ExplainRequest): string {
+  const fallback = buildDeterministicFallback(req);
+  return JSON.stringify({ headline: fallback.headline, bullets: fallback.bullets, takeaway: fallback.takeaway });
+}
 
 function buildFallbackExplainerRequest(): ExplainRequest {
   const ds = buildCityDataset();

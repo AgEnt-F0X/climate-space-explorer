@@ -45,6 +45,8 @@ interface SegmentedProps<T extends string> {
   onChange: (value: T) => void;
   ariaLabel: string;
   size?: 'sm' | 'md';
+  /** Halves the inner padding (2px instead of 4px) for the compact phone strip. */
+  dense?: boolean;
   className?: string;
 }
 
@@ -55,13 +57,14 @@ export function Segmented<T extends string>({
   onChange,
   ariaLabel,
   size = 'md',
+  dense = false,
   className = '',
 }: SegmentedProps<T>) {
   return (
     <div
       role="group"
       aria-label={ariaLabel}
-      className={`inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-line bg-canvas p-1 ${className}`}
+      className={`inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-line bg-canvas ${dense ? 'p-0.5' : 'p-1'} ${className}`}
     >
       {options.map((option) => {
         const selected = option.value === value;

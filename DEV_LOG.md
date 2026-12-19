@@ -335,3 +335,55 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
   request re-fires in a loop.
 - A year column that is mostly ordered is accepted and sorted (with a notice); a fully shuffled one falls back to
   the row index, as specified.
+
+---
+
+## Phase 7 — Layout Polish, Persistence & Targeted Verification
+
+**Commit:** `feat(polish): tighten responsive layout, add coach line, persistence, and README`
+
+### Built
+- `src/components/ControlStrip.tsx` rebuilt from shared pieces in two layouts: phones and tablets (< 1024px) get
+  four compact rows (brand + upload + birth year · dataset pills · the dataset's own controls · explanation
+  level); desktop gets one row in every mode at 1366px (toggle label "Sunspot overlay", the upload button
+  collapses to its icon while a CSV is active so the Y-column select fits). `Segmented` gained a `dense`
+  padding option, `CitySearch` a `compact` field.
+- Chart height 300px on phones, `clamp(300px, 52vh, 480px)` from `lg` up. `useElementSize` now also listens to
+  `resize`.
+- `src/components/CoachLine.tsx`: "Think you know what happened after 1995? Try Draw It First →" shown in the
+  reserved status line (no layout shift) until Draw It First is tried or the tip is dismissed.
+- `src/utils/persistence.ts` + `src/test/persistence.test.ts` (6): `sc5_prefs_v1` (`datasetId`, `tier`,
+  `birthYear`, `city`) validated field by field and `sc5_coach_v1`; every storage access is wrapped in
+  `try/catch`. A visit that ended on an uploaded CSV reopens on the last curated dataset.
+- `README.md`: features, quick start, the three env vars, exact Vercel steps (dashboard and CLI), project
+  layout, data sources.
+
+### Verified (Batch 3 gate)
+- `npx tsc --noEmit` → clean. `npx vitest run --reporter=dot` → **130 passed / 130** (11 files).
+- `npm run build` → OK (381.38 kB / 124.52 kB gzip first screen; `csvImport` and the sample CSV stay lazy).
+- One scripted browser pass against the dev server (temporary, untracked recorder config; `LLM_API_KEY` left
+  blank so only templates answered; no screenshots):
+  - Console: **0 errors, 0 failed requests** on a fresh session; the only aborted requests are superseded
+    `/api/explain` calls when switching datasets.
+  - 1366×768: the strip is a single 38px row in all four modes; `Draw It First` sits at y = 123; no sideways scroll.
+  - 375×812: strip 94–129px tall in every mode (was 222px); chart 300px; `scrollWidth == clientWidth`. Same at
+    390×844; a live resize 375 ↔ 1366 re-measures the chart.
+  - `asdfghjkl` → "No city found for ‘asdfghjkl’", chart untouched, Escape restores "Mumbai, India".
+  - `Load Sample Messy CSV` → `sample-messy.csv` with the "Cleaned 10 missing/invalid rows." badge, 3 automatic
+    pins, 6 Y columns and dictionary translations; switching the column plots "Star temperature (K)".
+  - Coach tip → Draw It First ("Sketch your prediction across 1996–2025…"); after a reload the tip stays gone
+    and the Explorer level and birth year 2005 are restored.
+
+### Edge cases caught
+- Tailwind resolves two utilities for the same property (`p-1` vs `p-0.5`, `max-w-full` vs `max-w-48`) by
+  stylesheet order, not by class order: overrides silently lost. Fixed with the `dense` prop and by letting the
+  caller own the select's max width.
+- On phones the upload button and the dataset pill were both labelled "CSV": now "Upload" and "My CSV".
+- The embedded test browser paints no frames (`requestAnimationFrame` never fires), so `ResizeObserver` is never
+  delivered and the chart kept a stale width after a viewport change. Real browsers deliver it, but a `resize`
+  listener now covers that case as well.
+
+### Notes for Phase 8
+- Live Gemini calls were deliberately not exercised (dev server started with an empty key).
+- The default birth year 2009 happens to equal 2025 (27.16 °C) on the bundled Mumbai series, so the first-visit
+  KPI reads "+0.00 °C". The numbers are correct; pick a different default year if that reads oddly.

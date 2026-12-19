@@ -23,11 +23,15 @@ export function useElementSize(ref: RefObject<HTMLElement | null>): ElementSize 
     };
 
     measure();
-    if (typeof ResizeObserver === 'undefined') return;
-
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    // Orientation changes and window resizes re-measure too, so the chart never keeps a stale width
+    // (ResizeObserver alone is not delivered while the page is not being painted).
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, [ref]);
 
   return size;

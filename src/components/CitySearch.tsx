@@ -16,6 +16,8 @@ interface Props {
   /** Load state of the selected city; shows a spinner inside the field while fetching. */
   load: CityLoadState;
   className?: string;
+  /** Tighter field for the phone control strip. */
+  compact?: boolean;
 }
 
 type SearchState = 'idle' | 'searching' | 'done' | 'error';
@@ -24,7 +26,7 @@ type SearchState = 'idle' | 'searching' | 'done' | 'error';
  * Keyboard-accessible city combobox (ArrowDown / ArrowUp / Enter / Escape) with a 300 ms
  * debounced Open-Meteo lookup. A miss shows a friendly inline line and leaves the chart untouched.
  */
-export function CitySearch({ value, onChange, load, className = '' }: Props) {
+export function CitySearch({ value, onChange, load, className = '', compact = false }: Props) {
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const blurTimer = useRef<number | undefined>(undefined);
@@ -138,13 +140,15 @@ export function CitySearch({ value, onChange, load, className = '' }: Props) {
   const showClear = value.key !== DEFAULT_CITY.key;
   const busy = load.status === 'loading';
   const trimmed = text.trim();
+  // Room for the spinner and the clear button together, so text never runs under them.
+  const rightPad = busy && showClear ? 'pr-11' : 'pr-9';
 
   return (
     <div className={`relative min-w-0 ${className}`}>
       <Search
         size={14}
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted"
+        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-muted ${compact ? 'left-2' : 'left-2.5'}`}
       />
       <input
         ref={inputRef}
@@ -175,7 +179,9 @@ export function CitySearch({ value, onChange, load, className = '' }: Props) {
           blurTimer.current = window.setTimeout(() => close(true), 150);
         }}
         onKeyDown={onKeyDown}
-        className="w-full rounded-xl border border-line bg-canvas py-2 pr-8 pl-8 text-sm text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent/60"
+        className={`w-full rounded-xl border border-line bg-canvas text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent/60 ${
+          compact ? 'py-1.5 pl-7 text-xs' : 'py-2 pl-8 text-sm'
+        } ${rightPad}`}
       />
 
       <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5">

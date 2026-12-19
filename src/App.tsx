@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CircleDot, Eye, PencilLine, RotateCcw, Sparkles } from 'lucide-react';
 import type { ExplainTier, JargonLabel, ScienceDataset } from '../shared/types';
 import { ChartCanvas } from './components/chart/ChartCanvas';
@@ -18,6 +18,7 @@ import {
   getSeries,
   loadAsteroidsDataset,
   resolvePins,
+  type CuratedId,
   type EarthSeriesId,
 } from './datasets/registry';
 import { maskDatasetForReveal, useSketch, type ChartMode } from './hooks/useSketch';
@@ -33,10 +34,26 @@ import { formatValue } from './utils/chartMath';
 import { correlationInfo, summarizeSeries } from './utils/statsEngine';
 import { DEFAULT_CITY, useCityDataset, type CitySelection } from './hooks/useDataset';
 import { useJargonLabels, type JargonState } from './hooks/useJargonLabels';
+import { CoachLine } from './components/CoachLine';
+import {
+  DEFAULT_PREFERENCES,
+  dismissCoach,
+  isCoachDismissed,
+  loadPreferences,
+  savePreferences,
+} from './utils/persistence';
 
 /** Shown for uploaded files without a Year column, where the birth-year box is disabled. */
 const NO_BIRTH_YEAR_NOTE = 'Birth-year pin requires a Year column';
 const NO_BIRTH_YEAR: BirthYearState = { raw: '', year: null, error: null };
+
+/** First-visit tip: "Think you know what happened after 1995? Try Draw It First →". */
+interface CoachTip {
+  /** Last visible year before the hidden zone; null when the x axis is not a year. */
+  cutoff: number | null;
+  onTry: () => void;
+  onDismiss: () => void;
+}
 
 /** What the intelligence panel lists under "Column translator". */
 export interface JargonPanelState {
@@ -145,6 +162,8 @@ interface ChartCardProps {
   sketch: ReturnType<typeof useSketch>;
   /** Inline status lines shown above the chart (e.g. a city that fell back to the snapshot). */
   statusNotices: StatusNotice[];
+  /** First-visit tip above the chart; null once dismissed or while drawing. */
+  coach: CoachTip | null;
   onModeChange: (mode: ChartMode) => void;
 }
 
@@ -159,6 +178,7 @@ function ChartCard({
   masked,
   sketch,
   statusNotices,
+  coach,
   onModeChange,
 }: ChartCardProps) {
   const active = getSeries(dataset, dataset.activeSeriesId) ?? dataset.series[0];
@@ -199,6 +219,7 @@ function ChartCard({
   return (
     <>
       <div className="min-h-5 space-y-0.5" aria-live="polite">
+        {coach && <CoachLine cutoff={coach.cutoff} onTry={coach.onTry} onDismiss={coach.onDismiss} />}
         {statusNotices.map((notice) => (
           <p
             key={notice.text}
@@ -249,7 +270,8 @@ function ChartCard({
           </p>
         </div>
 
-        <div className="mt-2 h-[clamp(300px,52vh,480px)]">
+        {/* 300px on phones (keeps Draw It First and its controls on one screen); taller from lg up. */}
+        <div className="mt-2 h-[300px] lg:h-[clamp(300px,52vh,480px)]">
           <ChartCanvas
             dataset={dataset}
             birthYear={birthYear.year}
@@ -369,10 +391,11 @@ interface ExplorerWorkspaceProps {
   mode: ChartMode;
   statusNotices: StatusNotice[];
   jargon: JargonPanelState | null;
+  coach: CoachTip | null;
   onModeChange: (mode: ChartMode) => void;
 }
 
-function ExplorerWorkspace({ dataset, birthYear, tier, mode, statusNotices, jargon, onModeChange }: ExplorerWorkspaceProps) {
+function ExplorerWorkspace({ dataset, birthYear, tier, mode, statusNotices, jargon, coach, onModeChange }: ExplorerWorkspaceProps) {
   const active = getSeries(dataset, dataset.activeSeriesId) ?? dataset.series[0];
   const perYear = getSeries(dataset, 'approachesPerYear');
   const summarised = active.meta.kind === 'bubble' && perYear ? perYear : active;
@@ -441,6 +464,7 @@ function ExplorerWorkspace({ dataset, birthYear, tier, mode, statusNotices, jarg
           masked={masked}
           sketch={sketch}
           statusNotices={statusNotices}
+          coach={coach}
           onModeChange={onModeChange}
         />
       </div>
@@ -460,13 +484,38 @@ function ExplorerWorkspace({ dataset, birthYear, tier, mode, statusNotices, jarg
 }
 
 export function App() {
-  const [datasetId, setDatasetId] = useState<DatasetView>('city');
-  const [city, setCity] = useState<CitySelection>(DEFAULT_CITY);
+  // Last visit's selections, restored once at start-up (validated field by field; null on a first visit).
+  const [prefs] = useState(() => loadPreferences());
+
+  const [datasetId, setDatasetId] = useState<DatasetView>(prefs?.datasetId ?? 'city');
+  const [city, setCity] = useState<CitySelection>(prefs?.city ?? DEFAULT_CITY);
   const [earthSeries, setEarthSeries] = useState<EarthSeriesId>('temp');
   const [overlay, setOverlay] = useState(true);
-  const [birthYear, setBirthYear] = useState(() => parseBirthYear('2009'));
-  const [tier, setTier] = useState<ExplainTier>('student');
+  const [birthYear, setBirthYear] = useState(() => parseBirthYear(prefs?.birthYear ?? DEFAULT_PREFERENCES.birthYear));
+  const [tier, setTier] = useState<ExplainTier>(prefs?.tier ?? DEFAULT_PREFERENCES.tier);
   const [mode, setMode] = useState<ChartMode>('explore');
+  const [coachDismissed, setCoachDismissed] = useState(() => isCoachDismissed());
+
+  // A visit that ended on an uploaded CSV reopens on the last curated dataset (the file is gone).
+  const lastCuratedRef = useRef<CuratedId>(prefs?.datasetId ?? DEFAULT_PREFERENCES.datasetId);
+  useEffect(() => {
+    if (datasetId !== 'csv') lastCuratedRef.current = datasetId;
+    savePreferences({ datasetId: lastCuratedRef.current, tier, birthYear: birthYear.raw, city });
+  }, [datasetId, tier, birthYear.raw, city]);
+
+  const dismissCoachTip = useCallback(() => {
+    setCoachDismissed(true);
+    dismissCoach();
+  }, []);
+
+  // Trying Draw It First counts as the "first interaction" and retires the tip for good.
+  const handleModeChange = useCallback(
+    (next: ChartMode) => {
+      setMode(next);
+      if (next === 'draw') dismissCoachTip();
+    },
+    [dismissCoachTip],
+  );
 
   // Uploaded CSV: the cleaned table, the plotted column, and whether the dropzone dialog is open.
   const [csv, setCsv] = useState<ParsedCsv | null>(null);
@@ -557,6 +606,16 @@ export function App() {
     setCsvOpen(false);
   }, []);
 
+  // First-visit tip above the chart, until Draw It First is tried or the tip is dismissed.
+  const coach: CoachTip | null =
+    coachDismissed || mode === 'draw'
+      ? null
+      : {
+          cutoff: dataset && dataset.xUnit !== 'index' ? dataset.revealCutoff : null,
+          onTry: () => handleModeChange('draw'),
+          onDismiss: dismissCoachTip,
+        };
+
   const stripCsv: CsvStripState | null = csv
     ? { fileName: csv.fileName, columns: csvColumns, activeHeader: activeCsvHeader }
     : null;
@@ -593,7 +652,8 @@ export function App() {
           mode={mode}
           statusNotices={statusNotices}
           jargon={jargonPanel}
-          onModeChange={setMode}
+          coach={coach}
+          onModeChange={handleModeChange}
         />
       ) : (
         <PendingCard failed={asteroidsFailed} onRetry={loadAsteroids} />

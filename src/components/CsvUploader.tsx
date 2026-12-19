@@ -33,7 +33,7 @@ interface Props {
 const isCsvImportError = (error: unknown): error is CsvImportError =>
   typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'CsvImportError';
 
-/** Native select: scrolls by itself, which keeps 50+ columns usable. */
+/** Native select: scrolls by itself, which keeps 50+ columns usable. The caller sets the max width. */
 export function YColumnSelect({
   columns,
   value,
@@ -52,7 +52,7 @@ export function YColumnSelect({
       aria-label={ariaLabel}
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      className={`max-w-full rounded-xl border border-line bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink outline-none transition-colors focus:border-accent/60 ${className}`}
+      className={`min-w-0 rounded-xl border border-line bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink outline-none transition-colors focus:border-accent/60 ${className}`}
     >
       {columns.map((column) => (
         <option key={column.value} value={column.value}>

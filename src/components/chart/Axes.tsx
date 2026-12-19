@@ -33,8 +33,8 @@ export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel =
             x2={plot.x + plot.w}
             y1={yLeft(tick)}
             y2={yLeft(tick)}
-            stroke="#f1f5f9"
-            strokeOpacity={0.12}
+            stroke="#94b3ff"
+            strokeOpacity={0.09}
           />
           <text
             x={plot.x - 8}
@@ -42,7 +42,8 @@ export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel =
             textAnchor="end"
             dominantBaseline="middle"
             fontSize={TICK_FONT}
-            className="fill-muted"
+            fill="#7e8da8"
+            className="font-mono"
           >
             {formatY(tick)}
           </text>
@@ -56,20 +57,21 @@ export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel =
           y={bottom + 18}
           textAnchor="middle"
           fontSize={TICK_FONT}
-          className="fill-muted"
+          fill="#7e8da8"
+          className="font-mono"
         >
           {formatX(tick)}
         </text>
       ))}
 
       {/* Axis lines */}
-      <line x1={plot.x} x2={plot.x + plot.w} y1={bottom} y2={bottom} stroke="#2b3f5e" />
-      <line x1={plot.x} x2={plot.x} y1={plot.y - 6} y2={bottom} stroke="#2b3f5e" />
+      <line x1={plot.x} x2={plot.x + plot.w} y1={bottom} y2={bottom} stroke="rgba(148,179,255,0.22)" />
+      <line x1={plot.x} x2={plot.x} y1={plot.y - 6} y2={bottom} stroke="rgba(148,179,255,0.22)" />
 
-      <text x={plot.x} y={plot.y - 32} fontSize={TICK_FONT} className="fill-muted">
+      <text x={plot.x} y={plot.y - 32} fontSize={10} fill="#8a99b5" className="font-mono uppercase tracking-wider">
         {leftLabel}
       </text>
-      <text x={plot.x + plot.w} y={height - 4} textAnchor="end" fontSize={TICK_FONT} className="fill-muted">
+      <text x={plot.x + plot.w} y={height - 4} textAnchor="end" fontSize={10} fill="#7e8da8" className="font-mono uppercase tracking-wider">
         {xLabel}
       </text>
 
@@ -82,13 +84,13 @@ export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel =
             textAnchor="start"
             dominantBaseline="middle"
             fontSize={TICK_FONT}
-            className="fill-solar"
+            className="fill-solar font-mono"
           >
             {yRight.tickFormat(5, undefined)(tick)}
           </text>
         ))}
       {yRight && rightLabel && (
-        <text x={plot.x + plot.w} y={plot.y - 32} textAnchor="end" fontSize={TICK_FONT} className="fill-solar">
+        <text x={plot.x + plot.w} y={plot.y - 32} textAnchor="end" fontSize={10} className="fill-solar font-mono uppercase tracking-wider">
           {rightLabel}
         </text>
       )}

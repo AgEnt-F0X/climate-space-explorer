@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { useId, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import type { DataPoint, ScienceDataset } from '../../../shared/types';
 import { linePath, type Scales } from '../../utils/chartMath';
 
@@ -33,6 +33,7 @@ export function SketchLayer({
   onEndStroke,
 }: Props) {
   const lastClientRef = useRef<{ x: number; y: number } | null>(null);
+  const hatchId = `${useId().replace(/:/g, '')}-hatch`;
   const { plot, x, yLeft } = scales;
 
   const cutoff = dataset.revealCutoff;
@@ -101,17 +102,35 @@ export function SketchLayer({
 
   return (
     <g data-layer="sketch">
-      {/* Hidden-zone background shading (translucent) */}
+      <defs>
+        <pattern id={hatchId} width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2="10" stroke="#38bdf8" strokeOpacity="0.16" strokeWidth="1.2" />
+        </pattern>
+      </defs>
+
+      {/* Hidden-zone background shading + telemetry diagonal hatch */}
       {zoneWidth > 0 && (
-        <rect
-          x={cutoffX}
-          y={plot.y}
-          width={zoneWidth}
-          height={plot.h}
-          fill="#38bdf8"
-          fillOpacity={revealed ? 0.03 : 0.06}
-          pointerEvents="none"
-        />
+        <>
+          <rect
+            x={cutoffX}
+            y={plot.y}
+            width={zoneWidth}
+            height={plot.h}
+            fill="#38bdf8"
+            fillOpacity={revealed ? 0.02 : 0.05}
+            pointerEvents="none"
+          />
+          {!revealed && (
+            <rect
+              x={cutoffX}
+              y={plot.y}
+              width={zoneWidth}
+              height={plot.h}
+              fill={`url(#${hatchId})`}
+              pointerEvents="none"
+            />
+          )}
+        </>
       )}
 
       {/* Cutoff boundary divider */}
@@ -121,9 +140,9 @@ export function SketchLayer({
         y1={plot.y}
         y2={plot.y + plot.h}
         stroke="#38bdf8"
-        strokeOpacity={0.45}
+        strokeOpacity={0.75}
         strokeDasharray="4 4"
-        strokeWidth={1.25}
+        strokeWidth={1.5}
         pointerEvents="none"
       />
 
@@ -134,11 +153,11 @@ export function SketchLayer({
             x={zoneMidX}
             y={plot.y + 24}
             textAnchor="middle"
-            fontSize={12}
+            fontSize={10}
             fontWeight={600}
-            className="fill-accent/90"
+            className="fill-accent font-mono tracking-widest uppercase"
           >
-            Draw your guess ({hiddenStartYear}–{endYear})
+            SKETCH YOUR PREDICTION →
           </text>
           {rawPoints.length === 0 && (
             <text
@@ -146,9 +165,10 @@ export function SketchLayer({
               y={plot.y + 42}
               textAnchor="middle"
               fontSize={11}
-              className="fill-muted"
+              fill="#8a99b5"
+              className="font-mono"
             >
-              Click and drag across the hidden years
+              {hiddenStartYear}–{endYear}
             </text>
           )}
         </g>

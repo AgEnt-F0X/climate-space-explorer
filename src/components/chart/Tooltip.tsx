@@ -37,7 +37,7 @@ export function Tooltip({ title, subtitle, rows, x, y, chartWidth }: Props) {
     <div
       ref={ref}
       role="status"
-      className="pointer-events-none absolute z-20 w-max max-w-[min(300px,calc(100%-16px))] rounded-lg border border-line-strong bg-surface px-3 py-2 text-xs shadow-[0_10px_30px_rgba(0,0,0,0.45)]"
+      className="pointer-events-none absolute z-20 w-max max-w-[min(300px,calc(100%-16px))] rounded-xl border border-line-strong bg-[#0b1222]/95 px-3 py-2 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_14px_34px_rgba(0,0,0,0.6)]"
       style={{ left: x, top: y, transform: `translateY(${flipY ? '12px' : 'calc(-100% + 12px)'})` }}
     >
       <p className="font-mono text-[11px] text-muted">{title}</p>

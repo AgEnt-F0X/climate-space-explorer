@@ -16,7 +16,7 @@ function trendLabel(r2: number): string {
 }
 
 /**
- * 4 KPI tiles driven 100% by `statsEngine.ts` on the visible window (respects spoiler masking).
+ * 2×2 Specular Telemetry KPI Grid driven 100% by `statsEngine.ts` on the visible window.
  */
 export function KpiTiles({ stats, birthYear, masked, xUnit = 'year' }: Props) {
   const from = Math.round(stats.first.x);
@@ -25,8 +25,6 @@ export function KpiTiles({ stats, birthYear, masked, xUnit = 'year' }: Props) {
   const overallChange = stats.last.y - stats.first.y;
   const overallSpan = Math.max(0, Math.round(stats.last.x - stats.first.x));
 
-  // Uploaded CSVs without a time column are plotted by row: "rows" instead of years, and the
-  // per-10-units slope reads "/10 rows" instead of "/dec" (same number, different axis).
   const spanUnit = xUnit === 'index' ? 'rows' : 'yr';
   const rateUnit = xUnit === 'index' ? '/10 rows' : '/dec';
   const rate = stats.regression.slopePerDecade;
@@ -35,7 +33,7 @@ export function KpiTiles({ stats, birthYear, masked, xUnit = 'year' }: Props) {
     delta && birthYear !== null
       ? `Change since ${delta.year}`
       : xUnit === 'index'
-        ? `Change (rows ${from}–${to})`
+        ? `Change (${from}–${to})`
         : `Change (${from}–${to})`;
   const changeValue = delta
     ? formatChange(delta.change, stats.unit)
@@ -62,35 +60,46 @@ export function KpiTiles({ stats, birthYear, masked, xUnit = 'year' }: Props) {
 
   return (
     <div className="grid grid-cols-2 gap-2" aria-label="Key statistics">
-      <div className="rounded-xl border border-line bg-canvas/70 px-3 py-2.5">
-        <p className="text-[11px] leading-4 text-muted">{changeLabel}</p>
-        <p className="mt-1 text-base font-semibold leading-tight text-ink tabular-nums">{changeValue}</p>
-        <p className="mt-0.5 text-[11px] text-muted/80 tabular-nums">{changeSub}</p>
+      <div className="glass-tile relative overflow-hidden rounded-xl px-3 py-2.5">
+        <span
+          className="absolute top-0 right-0 left-0 h-[1.5px]"
+          style={{ background: 'linear-gradient(90deg, var(--accent-primary), transparent)' }}
+          aria-hidden="true"
+        />
+        <p className="font-mono text-[10px] tracking-wider text-muted uppercase">{changeLabel}</p>
+        <p className="mt-1 font-mono text-lg font-semibold leading-tight text-[var(--accent-primary)] tabular-nums">
+          {changeValue}
+        </p>
+        <p className="mt-0.5 text-[11px] text-muted/85 tabular-nums">{changeSub}</p>
       </div>
 
-      <div className="rounded-xl border border-line bg-canvas/70 px-3 py-2.5">
-        <p className="text-[11px] leading-4 text-muted">{xUnit === 'index' ? 'Rate / 10 rows' : 'Rate / decade'}</p>
-        <p className="mt-1 text-base font-semibold leading-tight text-ink tabular-nums">{rateValue}</p>
-        <p className="mt-0.5 truncate text-[11px] text-muted/80 tabular-nums" title={rateSub}>
+      <div className="glass-tile rounded-xl px-3 py-2.5">
+        <p className="font-mono text-[10px] tracking-wider text-muted uppercase">
+          {xUnit === 'index' ? 'Rate / 10 rows' : 'Rate / decade'}
+        </p>
+        <p className="mt-1 font-mono text-lg font-semibold leading-tight text-ink tabular-nums">{rateValue}</p>
+        <p className="mt-0.5 truncate text-[11px] text-muted/85 tabular-nums" title={rateSub}>
           {rateSub}
         </p>
       </div>
 
-      <div className="rounded-xl border border-line bg-canvas/70 px-3 py-2.5">
-        <p className="text-[11px] leading-4 text-muted">{xUnit === 'index' ? 'Peak row' : 'Peak year'}</p>
-        <p className="mt-1 text-base font-semibold leading-tight text-ink tabular-nums">{peakYear}</p>
-        <p className="mt-0.5 text-[11px] text-muted/80 tabular-nums">{peakSub}</p>
+      <div className="glass-tile rounded-xl px-3 py-2.5">
+        <p className="font-mono text-[10px] tracking-wider text-muted uppercase">
+          {xUnit === 'index' ? 'Peak row' : 'Peak year'}
+        </p>
+        <p className="mt-1 font-mono text-lg font-semibold leading-tight text-ink tabular-nums">{peakYear}</p>
+        <p className="mt-0.5 font-mono text-[11px] text-muted/85 tabular-nums">{peakSub}</p>
       </div>
 
-      <div className="rounded-xl border border-line bg-canvas/70 px-3 py-2.5">
+      <div className="glass-tile rounded-xl px-3 py-2.5">
         <div className="flex items-center justify-between gap-1">
-          <p className="text-[11px] leading-4 text-muted">Trend signal</p>
+          <p className="font-mono text-[10px] tracking-wider text-muted uppercase">Trend signal</p>
           {masked && (
-            <span className="text-[10px] font-medium text-accent">to {to}</span>
+            <span className="font-mono text-[9px] font-semibold text-[var(--accent-primary)]">≤ {to}</span>
           )}
         </div>
-        <p className="mt-1 text-base font-semibold leading-tight text-ink tabular-nums">R² = {r2Text}</p>
-        <p className="mt-0.5 text-[11px] text-muted/80">{trendLabel(stats.regression.rSquared)}</p>
+        <p className="mt-1 font-mono text-lg font-semibold leading-tight text-ink tabular-nums">R² = {r2Text}</p>
+        <p className="mt-0.5 text-[11px] text-muted/85">{trendLabel(stats.regression.rSquared)}</p>
       </div>
     </div>
   );

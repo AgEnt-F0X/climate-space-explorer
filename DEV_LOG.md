@@ -449,3 +449,22 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
   path intact, native jargon labels, coaching prompt, default-year delta, no-fetch initial city).
 - `npm run build` → OK (381.48 kB / 124.56 kB gzip first screen; lazy chunks unchanged).
 - `git ls-files | grep -i env` → `.env.example` only; `.env.local` ignored by `*.local`. Not pushed.
+
+---
+
+## Phase 9 — Space Observatory UI Overhaul (Branch: `ui-overhaul`)
+
+**Commit:** `feat(ui): redesign into Space Observatory UI with 3D orbital depth and circular reveal`
+
+### Built
+- Typography & tokens (`index.html`, `src/index.css`): `Space Grotesk`, `Inter`, `JetBrains Mono` (`tabular-nums`), dataset-reactive `data-theme-mode` palette (`city` | `earth-sun` | `asteroids` | `csv`), `.glass-panel` / `.glass-tile`, telemetry dot-grid, GPU-only 3D CSS orbital rings, and `.hud-frame` with corner ticks (zero `backdrop-filter` / zero 3D transform on `<ChartCanvas>` / `<svg>` / `<SketchLayer>`). `prefers-reduced-motion` disables ambient rings and pulse.
+- New components: `src/components/SpaceBackdrop.tsx` (fixed `-z-10` volumetric void + 3D CSS orbital rings), `src/components/OrbitalIntro.tsx` (once-per-session ~780 ms circular orbital aperture reveal, skip on click/key or reduced motion).
+- Layout & hierarchy (`src/App.tsx`, `src/components/ControlStrip.tsx`, `src/components/CoachLine.tsx`, `src/components/ui/primitives.tsx`): sleek floating top bar (`Climate × Space` emblem, iconized dataset deck + `+ Upload CSV`, `Level` tier switch); contextual controls (`CitySearch`, `Temperature / CO₂`, `Sunspot Overlay`, `Y-Column`, `Born in`) moved into the Chart Stage Context Strip; luminous hero `Draw It First` button; `lg:grid-cols-[minmax(0,1fr)_390px]`.
+- Chart stage (`LineChart.tsx`, `Axes.tsx`, `SketchLayer.tsx`, `ScoreCard.tsx`, `PinLayer.tsx`, `Tooltip.tsx`): 2.5px glowing primary stroke + smooth gradient fade, 0.09 opacity gridlines + mono ticks, diagonal hatched prediction zone + `"SKETCH YOUR PREDICTION →"` watermark, ScoreCard gauge bar, smoked obsidian tooltips & pin cards.
+- Intelligence dock & modals (`IntelligencePanel.tsx`, `KpiTiles.tsx`, `AiExplainer.tsx`, `AskThisChart.tsx`, `CorrelationCard.tsx`, `JargonCard.tsx`, `SourceDrawer.tsx`, `CitySearch.tsx`, `CsvUploader.tsx`): 2×2 hover-lift KPI tiles, left-accented AI bullets with grounding footer, command-bar Q&A input, visual `|r|` magnitude bars for `r(Temp, Sunspots)` vs `r(Temp, CO₂)`, pill-based column translator, upgraded CSV dropzone modal.
+
+### Verified
+- `npx tsc --noEmit` → clean.
+- `npx vitest run --reporter=dot` → **140 passed / 140** (11 files).
+- `npm run build` → OK (first-screen JS `392.10 kB` / `127.44 kB` gzip, CSS `47.84 kB` / `8.80 kB` gzip; lazy `asteroids-cad`, `csvImport`, and `sample-messy` chunks preserved).
+- Branch: `ui-overhaul`. No browser automation run (manual visual check pending).

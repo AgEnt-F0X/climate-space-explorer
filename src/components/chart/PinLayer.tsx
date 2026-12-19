@@ -124,7 +124,7 @@ export function PinLayer({ pins, scales, chartWidth, chartHeight, overlaySeriesI
             ref={cardRef}
             role="dialog"
             aria-label={open.pin.title}
-            className="absolute z-30 rounded-xl border border-coral/50 bg-surface p-3 shadow-[0_14px_40px_rgba(0,0,0,0.5)]"
+            className="absolute z-30 rounded-xl border border-coral/45 bg-[#0b1222]/95 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_18px_44px_rgba(0,0,0,0.65)]"
             style={{ left, top, width: CARD_WIDTH }}
           >
             <div className="flex items-start justify-between gap-2">

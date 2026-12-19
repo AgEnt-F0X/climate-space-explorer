@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 export type BadgeTone = 'neutral' | 'accent' | 'solar' | 'coral' | 'ok';
 
 const TONE: Record<BadgeTone, string> = {
-  neutral: 'border-line bg-raised text-muted',
-  accent: 'border-accent/40 bg-accent/10 text-accent',
+  neutral: 'border-line bg-raised/70 text-muted',
+  accent: 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]',
   solar: 'border-solar/40 bg-solar/10 text-solar',
   coral: 'border-coral/40 bg-coral/10 text-coral',
   ok: 'border-ok/40 bg-ok/10 text-ok',
@@ -25,7 +25,7 @@ export function Badge({
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4 ${TONE[tone]} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium leading-4 tracking-wide ${TONE[tone]} ${className}`}
     >
       {children}
     </span>
@@ -36,6 +36,7 @@ export interface SegmentOption<T extends string> {
   value: T;
   label: string;
   hint?: string;
+  icon?: ReactNode;
   disabled?: boolean;
 }
 
@@ -50,7 +51,7 @@ interface SegmentedProps<T extends string> {
   className?: string;
 }
 
-/** Segmented toggle. The selected option is filled with the accent colour. */
+/** Segmented toggle. The selected option glows softly with the active theme accent. */
 export function Segmented<T extends string>({
   value,
   options,
@@ -64,7 +65,7 @@ export function Segmented<T extends string>({
     <div
       role="group"
       aria-label={ariaLabel}
-      className={`inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-line bg-canvas ${dense ? 'p-0.5' : 'p-1'} ${className}`}
+      className={`inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-line bg-[#060b16]/90 ${dense ? 'p-0.5' : 'p-1'} ${className}`}
     >
       {options.map((option) => {
         const selected = option.value === value;
@@ -76,14 +77,15 @@ export function Segmented<T extends string>({
             disabled={option.disabled}
             title={option.disabled ? 'Arrives in a later build' : option.hint}
             onClick={() => onChange(option.value)}
-            className={`whitespace-nowrap rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+            className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-all disabled:cursor-not-allowed disabled:opacity-45 ${
               size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-sm'
             } ${
               selected
-                ? 'bg-accent text-canvas'
-                : 'text-muted hover:bg-raised hover:text-ink'
+                ? 'bg-[var(--accent-primary)] text-[#04070e] font-semibold shadow-[0_0_16px_-4px_var(--accent-primary)]'
+                : 'text-muted hover:bg-raised/80 hover:text-ink'
             }`}
           >
+            {option.icon}
             {option.label}
           </button>
         );
@@ -105,10 +107,14 @@ export function Toggle({ checked, onChange, label }: ToggleProps) {
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className="inline-flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-raised"
+      className={`inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+        checked
+          ? 'border-solar/45 bg-solar/10 text-ink'
+          : 'border-line bg-[#060b16]/90 text-muted hover:bg-raised hover:text-ink'
+      }`}
     >
       <span
-        className={`relative inline-block h-4 w-7 shrink-0 rounded-full transition-colors ${checked ? 'bg-accent' : 'bg-line-strong'}`}
+        className={`relative inline-block h-4 w-7 shrink-0 rounded-full transition-colors ${checked ? 'bg-solar' : 'bg-line-strong'}`}
       >
         <span
           className={`absolute top-0.5 left-0 h-3 w-3 rounded-full bg-ink transition-transform duration-150 ${checked ? 'translate-x-3.5' : 'translate-x-0.5'}`}

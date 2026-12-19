@@ -174,7 +174,7 @@ export function CsvUploader({ open, onClose, onLoaded, loaded, columns, activeHe
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-canvas/80" aria-hidden="true" onClick={onClose} />
+      <div className="absolute inset-0 bg-[#04070e]/85" aria-hidden="true" onClick={onClose} />
       <div
         ref={dialogRef}
         role="dialog"
@@ -182,11 +182,11 @@ export function CsvUploader({ open, onClose, onLoaded, loaded, columns, activeHe
         aria-labelledby="csv-upload-title"
         tabIndex={-1}
         onKeyDown={onDialogKey}
-        className="relative w-full max-w-lg rounded-2xl border border-line bg-surface p-5 shadow-[0_24px_70px_rgba(0,0,0,0.6)] outline-none"
+        className="glass-panel relative w-full max-w-lg rounded-2xl p-5 outline-none"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 id="csv-upload-title" className="text-base font-semibold text-ink">
+            <h2 id="csv-upload-title" className="font-display text-lg font-bold text-ink">
               Upload CSV
             </h2>
             <p className="mt-0.5 text-xs leading-5 text-muted">
@@ -243,7 +243,9 @@ export function CsvUploader({ open, onClose, onLoaded, loaded, columns, activeHe
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
           className={`mt-4 flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-7 text-center transition-colors ${
-            dragging ? 'border-accent bg-accent/10' : 'border-line-strong bg-canvas/60 hover:border-accent/60 hover:bg-raised/60'
+            dragging
+              ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/12 shadow-[0_0_24px_-8px_var(--accent-primary)]'
+              : 'border-line-strong bg-[#060b16]/80 hover:border-[var(--accent-primary)]/60 hover:bg-raised/40'
           } ${reading ? 'pointer-events-none opacity-60' : ''}`}
         >
           {reading ? (
@@ -273,7 +275,7 @@ export function CsvUploader({ open, onClose, onLoaded, loaded, columns, activeHe
             type="button"
             onClick={loadSample}
             disabled={reading}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-accent/50 bg-accent/10 px-3 py-2 text-sm font-semibold text-accent transition-colors hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-ok/50 bg-ok/10 px-3 py-2 text-sm font-semibold text-ok transition-colors hover:bg-ok/20 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <FileSpreadsheet size={15} aria-hidden="true" />
             Load Sample Messy CSV

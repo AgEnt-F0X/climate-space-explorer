@@ -171,12 +171,18 @@ export function IntelligencePanel({
   return (
     <aside
       aria-label="Intelligence panel"
-      className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4"
+      className="glass-panel flex flex-col gap-3 rounded-2xl p-4"
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Intelligence panel</h2>
-        <span className="truncate text-[11px] tabular-nums text-muted">
-          {visibleDataset.xUnit === 'index' ? `Rows ${visibleDataset.startYear}–${windowEnd}` : `${visibleDataset.startYear}–${windowEnd}`}
+        <div className="flex items-center gap-2">
+          <span
+            className="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)] shadow-[0_0_8px_var(--accent-primary)]"
+            aria-hidden="true"
+          />
+          <h2 className="telemetry-eyebrow">Intelligence Dock</h2>
+        </div>
+        <span className="truncate font-mono text-[10px] tracking-wider tabular-nums text-muted">
+          {visibleDataset.xUnit === 'index' ? `ROWS ${visibleDataset.startYear}–${windowEnd}` : `${visibleDataset.startYear}–${windowEnd}`}
         </span>
       </div>
 

@@ -3,10 +3,14 @@ import { CircleDot, Eye, PencilLine, RotateCcw, Sparkles } from 'lucide-react';
 import type { ExplainTier, JargonLabel, ScienceDataset } from '../shared/types';
 import { ChartCanvas } from './components/chart/ChartCanvas';
 import { ScoreCard } from './components/chart/ScoreCard';
+import { CitySearch } from './components/CitySearch';
+import { CoachLine } from './components/CoachLine';
 import { ControlStrip, type CsvStripState, type DatasetView } from './components/ControlStrip';
-import { CsvUploader, type CsvColumnOption } from './components/CsvUploader';
+import { CsvUploader, YColumnSelect, type CsvColumnOption } from './components/CsvUploader';
 import { IntelligencePanel } from './components/IntelligencePanel';
-import { Badge } from './components/ui/primitives';
+import { OrbitalIntro } from './components/OrbitalIntro';
+import { SpaceBackdrop } from './components/SpaceBackdrop';
+import { Badge, Segmented, Toggle, type SegmentOption } from './components/ui/primitives';
 import {
   buildCsvDataset,
   buildCsvSeries,
@@ -32,9 +36,8 @@ import {
 } from './utils/captions';
 import { formatValue } from './utils/chartMath';
 import { correlationInfo, summarizeSeries } from './utils/statsEngine';
-import { DEFAULT_CITY, initialCitySelection, useCityDataset, type CitySelection } from './hooks/useDataset';
+import { DEFAULT_CITY, initialCitySelection, useCityDataset, type CityLoadState, type CitySelection } from './hooks/useDataset';
 import { useJargonLabels, type JargonState } from './hooks/useJargonLabels';
-import { CoachLine } from './components/CoachLine';
 import {
   DEFAULT_PREFERENCES,
   dismissCoach,
@@ -47,9 +50,13 @@ import {
 const NO_BIRTH_YEAR_NOTE = 'Birth-year pin requires a Year column';
 const NO_BIRTH_YEAR: BirthYearState = { raw: '', year: null, error: null };
 
-/** First-visit tip: "Think you know what happened after 1995? Try Draw It First →". */
+const EARTH_SERIES: readonly SegmentOption<EarthSeriesId>[] = [
+  { value: 'temp', label: 'Temperature' },
+  { value: 'co2', label: 'CO₂' },
+];
+
+/** First-visit tip: "Guess what happened after 1995? Draw It First →". */
 interface CoachTip {
-  /** Last visible year before the hidden zone; null when the x axis is not a year. */
   cutoff: number | null;
   onTry: () => void;
   onDismiss: () => void;
@@ -69,18 +76,26 @@ interface LegendEntry {
   dashed?: boolean;
 }
 
+function datasetEyebrow(dataset: ScienceDataset): string {
+  if (dataset.kind === 'city') return `[CITY TELEMETRY · ${dataset.startYear}–${dataset.endYear}]`;
+  if (dataset.kind === 'earth-sun') return `[SOLAR × CLIMATE · ${dataset.startYear}–${dataset.endYear}]`;
+  if (dataset.kind === 'asteroids') return '[JPL CNEOS · CLOSE APPROACHES]';
+  if (dataset.xUnit === 'index') return `[CUSTOM CSV · ROWS ${dataset.startYear}–${dataset.endYear}]`;
+  return `[CUSTOM CSV · ${dataset.startYear}–${dataset.endYear}]`;
+}
+
 function Legend({ entries }: { entries: LegendEntry[] }) {
   return (
-    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted">
       {entries.map((entry) => (
         <li key={entry.label} className="flex items-center gap-1.5">
           <span
-            className={`inline-block h-2.5 w-2.5 rounded-full ${entry.dashed ? 'border border-dashed bg-transparent' : ''}`}
+            className={`inline-block h-2 w-2 rounded-full ${entry.dashed ? 'border border-dashed bg-transparent' : ''}`}
             style={entry.dashed ? { borderColor: entry.color } : { background: entry.color }}
             aria-hidden="true"
           />
-          {entry.label}
-          {entry.note && <span className="text-muted/70"> · {entry.note}</span>}
+          <span className="font-medium text-ink/90">{entry.label}</span>
+          {entry.note && <span className="font-mono text-[10px] text-muted/75">· {entry.note}</span>}
         </li>
       ))}
     </ul>
@@ -92,8 +107,8 @@ function legendFor(dataset: ScienceDataset, showSketchLegend: boolean, revealed:
   const overlay = getSeries(dataset, dataset.overlaySeriesId);
   if (active.meta.kind === 'bubble') {
     return [
-      { label: 'Closer than the Moon', color: '#f43f5e', note: 'highlighted' },
-      { label: 'Farther than the Moon', color: '#38bdf8', note: 'bubble area = asteroid size' },
+      { label: 'Closer than the Moon', color: '#fb7185', note: 'highlighted' },
+      { label: 'Farther than the Moon', color: '#38bdf8', note: 'area = asteroid size' },
     ];
   }
   const entries: LegendEntry[] = [
@@ -111,23 +126,61 @@ function legendFor(dataset: ScienceDataset, showSketchLegend: boolean, revealed:
   return entries;
 }
 
+function BirthYearBox({
+  birthYear,
+  onBirthYear,
+  disabled,
+  note,
+}: {
+  birthYear: BirthYearState;
+  onBirthYear: (raw: string) => void;
+  disabled: boolean;
+  note: string | null;
+}) {
+  return (
+    <label
+      title={disabled ? (note ?? undefined) : undefined}
+      className={`flex shrink-0 items-center gap-1.5 rounded-xl border bg-[#060b16]/90 px-2.5 py-1.5 transition-colors ${
+        birthYear.error ? 'border-coral' : 'border-line focus-within:border-[var(--accent-primary)]/60'
+      } ${disabled ? 'opacity-50' : ''}`}
+    >
+      <span className="whitespace-nowrap font-mono text-[10px] tracking-wider text-muted uppercase">Born in</span>
+      <input
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        maxLength={4}
+        disabled={disabled}
+        value={disabled ? '' : birthYear.raw}
+        onChange={(event) => onBirthYear(event.target.value)}
+        placeholder="2008"
+        aria-label="Birth year"
+        aria-invalid={birthYear.error !== null}
+        aria-describedby={note ? 'birth-year-note' : undefined}
+        className="w-11 bg-transparent font-mono text-xs font-semibold text-ink outline-none placeholder:font-normal placeholder:text-muted/60 tabular-nums disabled:cursor-not-allowed"
+      />
+    </label>
+  );
+}
+
 interface ModeSwitchProps {
   mode: ChartMode;
   onChange: (mode: ChartMode) => void;
+  highlightIdle: boolean;
 }
 
-function ModeSwitch({ mode, onChange }: ModeSwitchProps) {
+function ModeSwitch({ mode, onChange, highlightIdle }: ModeSwitchProps) {
   return (
     <div
       role="group"
       aria-label="Chart mode"
-      className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-line bg-canvas p-1"
+      className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-line bg-[#060b16]/90 p-1"
     >
       <button
         type="button"
         aria-pressed={mode === 'explore'}
         onClick={() => onChange('explore')}
-        className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${
+        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors lg:text-sm ${
           mode === 'explore' ? 'bg-raised text-ink' : 'text-muted hover:text-ink'
         }`}
       >
@@ -137,15 +190,125 @@ function ModeSwitch({ mode, onChange }: ModeSwitchProps) {
         type="button"
         aria-pressed={mode === 'draw'}
         onClick={() => onChange('draw')}
-        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${
+        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all lg:text-sm ${
           mode === 'draw'
-            ? 'bg-accent text-canvas'
-            : 'border border-accent/50 bg-accent/10 text-accent hover:bg-accent/20'
+            ? 'draw-hero-btn-active'
+            : `draw-hero-btn text-ink ${highlightIdle ? 'animate-pulse-ring' : ''}`
         }`}
       >
         <PencilLine size={14} aria-hidden="true" />
-        Draw It First
+        <span>Draw It First</span>
       </button>
+    </div>
+  );
+}
+
+interface ContextStripProps {
+  datasetId: DatasetView;
+  city: CitySelection;
+  onCity: (city: CitySelection) => void;
+  cityLoad: CityLoadState;
+  earthSeries: EarthSeriesId;
+  onEarthSeries: (id: EarthSeriesId) => void;
+  overlay: boolean;
+  onOverlay: (value: boolean) => void;
+  csv: CsvStripState | null;
+  onCsvHeader: (header: string) => void;
+  birthYear: BirthYearState;
+  onBirthYear: (raw: string) => void;
+  birthYearDisabled: boolean;
+  birthYearNoteText: string | null;
+  coach: CoachTip | null;
+  statusNotices: StatusNotice[];
+  birthYearNotice: { tone: 'error' | 'note'; text: string } | null;
+}
+
+function ContextStrip({
+  datasetId,
+  city,
+  onCity,
+  cityLoad,
+  earthSeries,
+  onEarthSeries,
+  overlay,
+  onOverlay,
+  csv,
+  onCsvHeader,
+  birthYear,
+  onBirthYear,
+  birthYearDisabled,
+  birthYearNoteText,
+  coach,
+  statusNotices,
+  birthYearNotice,
+}: ContextStripProps) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-y border-line/80 py-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {datasetId === 'city' && (
+          <CitySearch value={city} onChange={onCity} load={cityLoad} compact className="w-56 max-w-full" />
+        )}
+        {datasetId === 'earth-sun' && (
+          <>
+            <Segmented
+              size="sm"
+              dense
+              value={earthSeries}
+              options={EARTH_SERIES}
+              onChange={onEarthSeries}
+              ariaLabel="Earth × Sun series"
+            />
+            <Toggle checked={overlay} onChange={onOverlay} label="Sunspot Overlay" />
+          </>
+        )}
+        {datasetId === 'asteroids' && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-[#060b16]/80 px-2.5 py-1 font-mono text-[10px] tracking-wide text-muted">
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-secondary)]" aria-hidden="true" />
+            ≤ 5 LD · 7,727 passes · 1900–2025
+          </span>
+        )}
+        {datasetId === 'csv' && csv && (
+          <label className="flex min-w-0 items-center gap-2 font-mono text-[10px] tracking-wider text-muted uppercase">
+            <span className="whitespace-nowrap">Y-Column</span>
+            <YColumnSelect
+              columns={csv.columns}
+              value={csv.activeHeader}
+              onChange={onCsvHeader}
+              className="max-w-52 font-sans text-xs normal-case tracking-normal"
+            />
+          </label>
+        )}
+        {datasetId !== 'asteroids' && (
+          <BirthYearBox
+            birthYear={birthYear}
+            onBirthYear={onBirthYear}
+            disabled={birthYearDisabled}
+            note={birthYearNoteText}
+          />
+        )}
+      </div>
+
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2" aria-live="polite">
+        {coach && <CoachLine cutoff={coach.cutoff} onTry={coach.onTry} onDismiss={coach.onDismiss} />}
+        {statusNotices.map((notice) => (
+          <p
+            key={notice.text}
+            role="status"
+            className={`text-[11px] ${notice.tone === 'error' ? 'text-coral' : 'text-muted'}`}
+          >
+            {notice.tone === 'error' ? notice.text : `Note: ${notice.text}`}
+          </p>
+        ))}
+        {birthYearNotice && (
+          <p
+            id="birth-year-note"
+            role="status"
+            className={`text-[11px] ${birthYearNotice.tone === 'error' ? 'text-coral' : 'text-muted'}`}
+          >
+            {birthYearNotice.tone === 'error' ? birthYearNotice.text : `Note: ${birthYearNotice.text}`}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -155,14 +318,25 @@ interface ChartCardProps {
   visibleDataset: ScienceDataset;
   visiblePins: ReturnType<typeof resolvePins>;
   stats: ReturnType<typeof summarizeSeries>;
+  datasetId: DatasetView;
+  city: CitySelection;
+  onCity: (city: CitySelection) => void;
+  cityLoad: CityLoadState;
+  earthSeries: EarthSeriesId;
+  onEarthSeries: (id: EarthSeriesId) => void;
+  overlay: boolean;
+  onOverlay: (value: boolean) => void;
+  csv: CsvStripState | null;
+  onCsvHeader: (header: string) => void;
   birthYear: BirthYearState;
+  onBirthYear: (raw: string) => void;
+  birthYearDisabled: boolean;
+  birthYearNoteText: string | null;
   tier: ExplainTier;
   mode: ChartMode;
   masked: boolean;
   sketch: ReturnType<typeof useSketch>;
-  /** Inline status lines shown above the chart (e.g. a city that fell back to the snapshot). */
   statusNotices: StatusNotice[];
-  /** First-visit tip above the chart; null once dismissed or while drawing. */
   coach: CoachTip | null;
   onModeChange: (mode: ChartMode) => void;
 }
@@ -172,7 +346,20 @@ function ChartCard({
   visibleDataset,
   visiblePins,
   stats,
+  datasetId,
+  city,
+  onCity,
+  cityLoad,
+  earthSeries,
+  onEarthSeries,
+  overlay,
+  onOverlay,
+  csv,
+  onCsvHeader,
   birthYear,
+  onBirthYear,
+  birthYearDisabled,
+  birthYearNoteText,
   tier,
   mode,
   masked,
@@ -217,61 +404,68 @@ function ChartCard({
   const asteroidsAutoSwitched = mode === 'draw' && dataset.activeSeriesId === 'approachesPerYear';
 
   return (
-    <>
-      <div className="min-h-5 space-y-0.5" aria-live="polite">
-        {coach && <CoachLine cutoff={coach.cutoff} onTry={coach.onTry} onDismiss={coach.onDismiss} />}
-        {statusNotices.map((notice) => (
-          <p
-            key={notice.text}
-            role="status"
-            className={notice.tone === 'error' ? 'text-xs text-coral' : 'text-xs text-muted'}
-          >
-            {notice.tone === 'error' ? notice.text : `Note: ${notice.text}`}
-          </p>
-        ))}
-        {birthYearNotice && (
-          <p
-            id="birth-year-note"
-            role="status"
-            className={birthYearNotice.tone === 'error' ? 'text-xs text-coral' : 'text-xs text-muted'}
-          >
-            {birthYearNotice.tone === 'error' ? birthYearNotice.text : `Note: ${birthYearNotice.text}`}
-          </p>
-        )}
-      </div>
-
-      <section aria-labelledby="chart-title" className="min-w-0 rounded-2xl border border-line bg-surface p-3 lg:p-4">
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          <div className="min-w-0 flex-1 basis-72">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 id="chart-title" className="min-w-0 truncate text-base font-semibold text-ink">
-                {dataset.title}
-              </h2>
-              {asteroidsAutoSwitched && <Badge tone="solar">Yearly count mode</Badge>}
-              {dataset.notices.map((notice) => (
-                <Badge
-                  key={notice}
-                  title={notice === 'Offline snapshot' ? 'Live data could not be loaded — showing the bundled snapshot.' : undefined}
-                >
-                  {notice}
-                </Badge>
-              ))}
-            </div>
-            <p className="mt-0.5 text-xs leading-5 text-muted">{dataset.subtitle}</p>
+    <section aria-labelledby="chart-title" className="glass-panel min-w-0 rounded-2xl p-3.5 lg:p-4">
+      {/* 2-zone Stage Header */}
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2.5">
+        <div className="min-w-0 flex-1 basis-72">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="telemetry-eyebrow">{datasetEyebrow(dataset)}</span>
+            {asteroidsAutoSwitched && <Badge tone="solar">Yearly count mode</Badge>}
+            {dataset.notices.map((notice) => (
+              <Badge
+                key={notice}
+                tone="neutral"
+                title={notice === 'Offline snapshot' ? 'Live data could not be loaded — showing the bundled snapshot.' : undefined}
+              >
+                {notice}
+              </Badge>
+            ))}
           </div>
-          <ModeSwitch mode={mode} onChange={onModeChange} />
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <Legend entries={legendFor(dataset, isDrawActive, sketch.revealed)} />
-          <p className="flex min-w-0 items-start gap-1.5 text-sm leading-6 text-ink">
-            <Sparkles size={16} className="mt-1 shrink-0 text-accent" aria-hidden="true" />
+          <h2 id="chart-title" className="font-display mt-1 min-w-0 truncate text-lg font-bold text-ink lg:text-xl">
+            {dataset.title}
+          </h2>
+          <p className="mt-1 flex min-w-0 items-start gap-1.5 text-xs leading-5 text-ink/90 lg:text-[13px]">
+            <Sparkles size={14} className="mt-0.5 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
             <span>{caption}</span>
           </p>
         </div>
+        <ModeSwitch mode={mode} onChange={onModeChange} highlightIdle={coach !== null} />
+      </div>
 
-        {/* 300px on phones (keeps Draw It First and its controls on one screen); taller from lg up. */}
-        <div className="mt-2 h-[300px] lg:h-[clamp(300px,52vh,480px)]">
+      {/* Contextual Controls + Status Strip */}
+      <ContextStrip
+        datasetId={datasetId}
+        city={city}
+        onCity={onCity}
+        cityLoad={cityLoad}
+        earthSeries={earthSeries}
+        onEarthSeries={onEarthSeries}
+        overlay={overlay}
+        onOverlay={onOverlay}
+        csv={csv}
+        onCsvHeader={onCsvHeader}
+        birthYear={birthYear}
+        onBirthYear={onBirthYear}
+        birthYearDisabled={birthYearDisabled}
+        birthYearNoteText={birthYearNoteText}
+        coach={coach}
+        statusNotices={statusNotices}
+        birthYearNotice={birthYearNotice}
+      />
+
+      {/* Legend row */}
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+        <Legend entries={legendFor(dataset, isDrawActive, sketch.revealed)} />
+        <p className="hidden text-[11px] text-muted/80 sm:block">{dataset.subtitle}</p>
+      </div>
+
+      {/* Pure Deep-Space HUD Chart Frame (NO backdrop-filter, NO CSS 3D transform) */}
+      <div className="hud-frame mt-2 rounded-xl p-1.5">
+        <span className="hud-tick top-0 left-0 rounded-tl-xl border-t-2 border-l-2" aria-hidden="true" />
+        <span className="hud-tick top-0 right-0 rounded-tr-xl border-t-2 border-r-2" aria-hidden="true" />
+        <span className="hud-tick bottom-0 left-0 rounded-bl-xl border-b-2 border-l-2" aria-hidden="true" />
+        <span className="hud-tick bottom-0 right-0 rounded-br-xl border-b-2 border-r-2" aria-hidden="true" />
+        <div className="h-[300px] lg:h-[clamp(300px,51vh,470px)]">
           <ChartCanvas
             dataset={dataset}
             birthYear={birthYear.year}
@@ -279,106 +473,106 @@ function ChartCard({
             mode={mode}
           />
         </div>
+      </div>
 
-        {isDrawActive && (
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-canvas/70 px-3 py-2">
-            <p className="text-xs text-muted">
-              {sketch.revealed
-                ? 'Reality revealed — hover anywhere on the chart to compare year by year.'
-                : sketch.rawPoints.length === 0
-                  ? `Sketch your prediction across ${dataset.revealCutoff + 1}–${dataset.endYear} on the shaded zone.`
-                  : sketch.rawPoints.length === 1
-                    ? 'Keep dragging across the hidden years to enable reveal.'
-                    : 'Ready when you are — reveal reality to score your intuition.'}
-            </p>
-            <div className="flex items-center gap-2">
+      {isDrawActive && (
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--accent-primary)]/25 bg-[#060b16]/90 px-3 py-2">
+          <p className="font-mono text-[11px] text-muted">
+            {sketch.revealed
+              ? 'REALITY REVEALED — hover to compare year by year.'
+              : sketch.rawPoints.length === 0
+                ? `SKETCH ${dataset.revealCutoff + 1}–${dataset.endYear} inside the hatched prediction zone.`
+                : sketch.rawPoints.length === 1
+                  ? 'Keep dragging across the hidden years to enable reveal.'
+                  : 'Ready — reveal reality to score your data intuition.'}
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={sketch.clearSketch}
+              disabled={sketch.rawPoints.length === 0 && !sketch.revealed}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-raised/70 px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-raised disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              Clear Sketch
+            </button>
+            {!sketch.revealed && (
               <button
                 type="button"
-                onClick={sketch.clearSketch}
-                disabled={sketch.rawPoints.length === 0 && !sketch.revealed}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-raised disabled:cursor-not-allowed disabled:opacity-45"
+                onClick={sketch.reveal}
+                disabled={!sketch.canReveal}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3.5 py-1.5 text-xs font-semibold text-[#04070e] shadow-[0_0_16px_-4px_var(--accent-primary)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
               >
-                <RotateCcw size={13} aria-hidden="true" />
-                Clear Sketch
+                <Eye size={13} aria-hidden="true" />
+                Reveal Reality
               </button>
-              {!sketch.revealed && (
-                <button
-                  type="button"
-                  onClick={sketch.reveal}
-                  disabled={!sketch.canReveal}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-canvas transition-colors hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <Eye size={13} aria-hidden="true" />
-                  Reveal Reality
-                </button>
-              )}
-            </div>
+            )}
           </div>
-        )}
-
-        {isDrawActive && sketch.revealed && sketch.result && (
-          <ScoreCard
-            result={sketch.result}
-            shortSketch={sketch.shortSketch}
-            unit={active.meta.unit}
-            onReset={sketch.clearSketch}
-          />
-        )}
-
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <p className="flex items-center gap-1.5 text-[11px] text-muted">
-            {hasPins && <CircleDot size={12} className="text-coral" aria-hidden="true" />}
-            {hasPins
-              ? 'Hover or tap for exact values. Click a pin to see what happened that year.'
-              : 'Hover or tap the chart for exact values.'}
-          </p>
-          <p className="text-[11px] text-muted">
-            Data:{' '}
-            {dataset.sources.map((source, index) => (
-              <span key={source.id}>
-                {index > 0 && ' · '}
-                {source.url ? (
-                  <a
-                    href={source.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-accent transition-colors hover:text-accent-deep"
-                  >
-                    {source.label}
-                  </a>
-                ) : (
-                  source.label
-                )}
-              </span>
-            ))}
-          </p>
         </div>
+      )}
 
-        {/* Keeps the visible peak value available to assistive tech. */}
-        <p className="sr-only">
-          Peak {formatValue(stats.max.y, stats.unit)} in {Math.round(stats.max.x)}.
+      {isDrawActive && sketch.revealed && sketch.result && (
+        <ScoreCard
+          result={sketch.result}
+          shortSketch={sketch.shortSketch}
+          unit={active.meta.unit}
+          onReset={sketch.clearSketch}
+        />
+      )}
+
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <p className="flex items-center gap-1.5 text-[11px] text-muted">
+          {hasPins && <CircleDot size={12} className="text-coral" aria-hidden="true" />}
+          {hasPins
+            ? 'Hover or tap for exact values. Click a pin to see what happened that year.'
+            : 'Hover or tap the chart for exact values.'}
         </p>
-      </section>
-    </>
+        <p className="font-mono text-[10px] text-muted">
+          DATA:{' '}
+          {dataset.sources.map((source, index) => (
+            <span key={source.id}>
+              {index > 0 && ' · '}
+              {source.url ? (
+                <a
+                  href={source.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[var(--accent-primary)] transition-colors hover:text-ink"
+                >
+                  {source.label}
+                </a>
+              ) : (
+                source.label
+              )}
+            </span>
+          ))}
+        </p>
+      </div>
+
+      {/* Keeps the visible peak value available to assistive tech. */}
+      <p className="sr-only">
+        Peak {formatValue(stats.max.y, stats.unit)} in {Math.round(stats.max.x)}.
+      </p>
+    </section>
   );
 }
 
 function PendingCard({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
   return (
-    <section className="rounded-2xl border border-line bg-surface p-6 text-sm text-muted">
+    <section className="glass-panel rounded-2xl p-6 text-sm text-muted">
       {failed ? (
         <div className="flex flex-wrap items-center gap-3">
           <span>The asteroid data could not be loaded.</span>
           <button
             type="button"
             onClick={onRetry}
-            className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-canvas transition-colors hover:bg-accent-deep"
+            className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-sm font-semibold text-[#04070e] transition-opacity hover:opacity-90"
           >
             Try again
           </button>
         </div>
       ) : (
-        <span>Loading 7,727 recorded close approaches…</span>
+        <span className="font-mono text-xs">Loading 7,727 recorded close approaches…</span>
       )}
     </section>
   );
@@ -386,7 +580,20 @@ function PendingCard({ failed, onRetry }: { failed: boolean; onRetry: () => void
 
 interface ExplorerWorkspaceProps {
   dataset: ScienceDataset;
+  datasetId: DatasetView;
+  city: CitySelection;
+  onCity: (city: CitySelection) => void;
+  cityLoad: CityLoadState;
+  earthSeries: EarthSeriesId;
+  onEarthSeries: (id: EarthSeriesId) => void;
+  overlay: boolean;
+  onOverlay: (value: boolean) => void;
+  csv: CsvStripState | null;
+  onCsvHeader: (header: string) => void;
   birthYear: BirthYearState;
+  onBirthYear: (raw: string) => void;
+  birthYearDisabled: boolean;
+  birthYearNoteText: string | null;
   tier: ExplainTier;
   mode: ChartMode;
   statusNotices: StatusNotice[];
@@ -395,7 +602,29 @@ interface ExplorerWorkspaceProps {
   onModeChange: (mode: ChartMode) => void;
 }
 
-function ExplorerWorkspace({ dataset, birthYear, tier, mode, statusNotices, jargon, coach, onModeChange }: ExplorerWorkspaceProps) {
+function ExplorerWorkspace({
+  dataset,
+  datasetId,
+  city,
+  onCity,
+  cityLoad,
+  earthSeries,
+  onEarthSeries,
+  overlay,
+  onOverlay,
+  csv,
+  onCsvHeader,
+  birthYear,
+  onBirthYear,
+  birthYearDisabled,
+  birthYearNoteText,
+  tier,
+  mode,
+  statusNotices,
+  jargon,
+  coach,
+  onModeChange,
+}: ExplorerWorkspaceProps) {
   const active = getSeries(dataset, dataset.activeSeriesId) ?? dataset.series[0];
   const perYear = getSeries(dataset, 'approachesPerYear');
   const summarised = active.meta.kind === 'bubble' && perYear ? perYear : active;
@@ -451,14 +680,27 @@ function ExplorerWorkspace({ dataset, birthYear, tier, mode, statusNotices, jarg
   );
 
   return (
-    <div className="grid flex-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_360px]">
+    <div className="grid flex-1 items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_390px]">
       <div className="flex min-w-0 flex-col gap-3">
         <ChartCard
           dataset={dataset}
           visibleDataset={visibleDataset}
           visiblePins={visiblePins}
           stats={stats}
+          datasetId={datasetId}
+          city={city}
+          onCity={onCity}
+          cityLoad={cityLoad}
+          earthSeries={earthSeries}
+          onEarthSeries={onEarthSeries}
+          overlay={overlay}
+          onOverlay={onOverlay}
+          csv={csv}
+          onCsvHeader={onCsvHeader}
           birthYear={birthYear}
+          onBirthYear={onBirthYear}
+          birthYearDisabled={birthYearDisabled}
+          birthYearNoteText={birthYearNoteText}
           tier={tier}
           mode={mode}
           masked={masked}
@@ -577,7 +819,7 @@ export function App() {
   const birthYearDisabled = dataset?.xUnit === 'index';
   const shownBirthYear = birthYearDisabled ? NO_BIRTH_YEAR : birthYear;
 
-  // A failed city load explains itself above the chart, next to the "Offline snapshot" badge.
+  // A failed city load explains itself inside the Chart Stage context strip.
   const statusNotices = useMemo<StatusNotice[]>(() => {
     const notices: StatusNotice[] = [];
     if (datasetId === 'city') {
@@ -606,7 +848,7 @@ export function App() {
     setCsvOpen(false);
   }, []);
 
-  // First-visit tip above the chart, until Draw It First is tried or the tip is dismissed.
+  // First-visit tip until Draw It First is tried or the tip is dismissed.
   const coach: CoachTip | null =
     coachDismissed || mode === 'draw'
       ? null
@@ -621,63 +863,69 @@ export function App() {
     : null;
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-[1600px] flex-col gap-3 p-3 lg:p-5">
-      <ControlStrip
-        datasetId={datasetId}
-        onDatasetId={setDatasetId}
-        cityName={dataset?.place?.name ?? DEFAULT_CITY.name}
-        city={city}
-        onCity={setCity}
-        cityLoad={cityLoad}
-        earthSeries={earthSeries}
-        onEarthSeries={setEarthSeries}
-        overlay={overlay}
-        onOverlay={setOverlay}
-        birthYear={shownBirthYear}
-        onBirthYear={(raw) => setBirthYear(parseBirthYear(raw))}
-        birthYearDisabled={birthYearDisabled}
-        birthYearNote={birthYearDisabled ? NO_BIRTH_YEAR_NOTE : null}
-        tier={tier}
-        onTier={setTier}
-        csv={stripCsv}
-        onCsvHeader={setCsvHeader}
-        onUploadClick={() => setCsvOpen(true)}
-      />
+    <div data-theme-mode={datasetId} className="relative min-h-screen">
+      <SpaceBackdrop />
+      <OrbitalIntro />
 
-      {dataset ? (
-        <ExplorerWorkspace
-          dataset={dataset}
-          birthYear={shownBirthYear}
+      <main className="mx-auto flex min-h-screen max-w-[1620px] flex-col gap-3.5 p-3 lg:p-4">
+        <ControlStrip
+          datasetId={datasetId}
+          onDatasetId={setDatasetId}
+          cityName={dataset?.place?.name ?? DEFAULT_CITY.name}
           tier={tier}
-          mode={mode}
-          statusNotices={statusNotices}
-          jargon={jargonPanel}
-          coach={coach}
-          onModeChange={handleModeChange}
+          onTier={setTier}
+          csv={stripCsv}
+          onUploadClick={() => setCsvOpen(true)}
         />
-      ) : (
-        <PendingCard failed={asteroidsFailed} onRetry={loadAsteroids} />
-      )}
 
-      <CsvUploader
-        open={csvOpen}
-        onClose={() => setCsvOpen(false)}
-        onLoaded={handleCsvLoaded}
-        loaded={
-          csv
-            ? {
-                fileName: csv.fileName,
-                rows: csv.rows.length,
-                numericHeaders: csv.numericHeaders,
-                cleanedCount: csv.cleanedCount,
-                notices: csv.notices,
-              }
-            : null
-        }
-        columns={csvColumns}
-        activeHeader={activeCsvHeader}
-        onActiveHeader={setCsvHeader}
-      />
-    </main>
+        {dataset ? (
+          <ExplorerWorkspace
+            dataset={dataset}
+            datasetId={datasetId}
+            city={city}
+            onCity={setCity}
+            cityLoad={cityLoad}
+            earthSeries={earthSeries}
+            onEarthSeries={setEarthSeries}
+            overlay={overlay}
+            onOverlay={setOverlay}
+            csv={stripCsv}
+            onCsvHeader={setCsvHeader}
+            birthYear={shownBirthYear}
+            onBirthYear={(raw) => setBirthYear(parseBirthYear(raw))}
+            birthYearDisabled={birthYearDisabled}
+            birthYearNoteText={birthYearDisabled ? NO_BIRTH_YEAR_NOTE : null}
+            tier={tier}
+            mode={mode}
+            statusNotices={statusNotices}
+            jargon={jargonPanel}
+            coach={coach}
+            onModeChange={handleModeChange}
+          />
+        ) : (
+          <PendingCard failed={asteroidsFailed} onRetry={loadAsteroids} />
+        )}
+
+        <CsvUploader
+          open={csvOpen}
+          onClose={() => setCsvOpen(false)}
+          onLoaded={handleCsvLoaded}
+          loaded={
+            csv
+              ? {
+                  fileName: csv.fileName,
+                  rows: csv.rows.length,
+                  numericHeaders: csv.numericHeaders,
+                  cleanedCount: csv.cleanedCount,
+                  notices: csv.notices,
+                }
+              : null
+          }
+          columns={csvColumns}
+          activeHeader={activeCsvHeader}
+          onActiveHeader={setCsvHeader}
+        />
+      </main>
+    </div>
   );
 }

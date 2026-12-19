@@ -179,7 +179,7 @@ export function CitySearch({ value, onChange, load, className = '', compact = fa
           blurTimer.current = window.setTimeout(() => close(true), 150);
         }}
         onKeyDown={onKeyDown}
-        className={`w-full rounded-xl border border-line bg-canvas text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent/60 ${
+        className={`w-full rounded-xl border border-line bg-[#060b16]/90 text-ink outline-none transition-colors placeholder:text-muted/65 focus:border-[var(--accent-primary)]/65 ${
           compact ? 'py-1.5 pl-7 text-xs' : 'py-2 pl-8 text-sm'
         } ${rightPad}`}
       />

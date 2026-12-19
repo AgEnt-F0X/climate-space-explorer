@@ -17,15 +17,15 @@ export function SourceDrawer({ sources, glossaryKeys }: Props) {
     .filter((item): item is { key: string; entry: { term: string; plain: string } } => Boolean(item.entry));
 
   return (
-    <section className="rounded-xl border border-line bg-canvas/60">
+    <section className="rounded-xl border border-line bg-[#060b16]/85">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-muted transition-colors hover:text-ink"
+        className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:text-ink"
       >
-        <span className="flex items-center gap-1.5">
-          <BookOpen size={13} className="text-accent" aria-hidden="true" />
+        <span className="telemetry-eyebrow flex items-center gap-1.5">
+          <BookOpen size={13} className="text-[var(--accent-primary)]" aria-hidden="true" />
           Sources &amp; Jargon
         </span>
         <ChevronDown

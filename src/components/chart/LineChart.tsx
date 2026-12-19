@@ -7,13 +7,15 @@ interface Props {
   /** Dual-layer series drawn on the right axis. */
   overlaySeries?: Series;
   scales: Scales;
+  /** When set, clips the rendered line/area strictly to `x <= maxX` (Draw It First spoiler mask). */
+  maxX?: number;
 }
 
 /**
  * The main line (2.25 px) with a soft area beneath it, plus the optional overlay line.
  * Memoized: pointer movement never re-renders these paths.
  */
-export const LineChart = memo(function LineChart({ series, overlaySeries, scales }: Props) {
+export const LineChart = memo(function LineChart({ series, overlaySeries, scales, maxX }: Props) {
   const gradientId = `${useId().replace(/:/g, '')}-area`;
   const clipId = `${useId().replace(/:/g, '')}-clip`;
   const { plot, x, yLeft, yRight } = scales;
@@ -22,13 +24,17 @@ export const LineChart = memo(function LineChart({ series, overlaySeries, scales
   const area = areaPath(series.points, x, yLeft, plot.y + plot.h);
   const overlayLine =
     overlaySeries && yRight ? linePath(overlaySeries.points, x, yRight) : '';
-  const last = series.points[series.points.length - 1];
+  const clipWidth = maxX !== undefined ? Math.max(0, x(maxX) - plot.x) : plot.w;
+  const last =
+    maxX !== undefined
+      ? [...series.points].filter((p) => p.x <= maxX).sort((a, b) => b.x - a.x)[0]
+      : series.points[series.points.length - 1];
 
   return (
     <g clipPath={`url(#${clipId})`}>
       <defs>
         <clipPath id={clipId}>
-          <rect x={plot.x} y={plot.y - 6} width={plot.w} height={plot.h + 6} />
+          <rect x={plot.x} y={plot.y - 6} width={clipWidth} height={plot.h + 6} />
         </clipPath>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={series.meta.color} stopOpacity={0.26} />

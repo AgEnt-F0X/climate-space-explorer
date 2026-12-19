@@ -240,6 +240,10 @@ export interface ResolvedPin {
  * Pins whose lookup fails (threshold never reached, event missing) are dropped.
  */
 export function resolvePins(dataset: ScienceDataset, specs: PinSpec[] = PIN_SPECS): ResolvedPin[] {
+  if (specs === PIN_SPECS && dataset.pins.length > 0) {
+    return dataset.pins.map((pin) => ({ pin, y: pin.y ?? 0 }));
+  }
+
   const resolved: ResolvedPin[] = [];
 
   for (const spec of specs) {

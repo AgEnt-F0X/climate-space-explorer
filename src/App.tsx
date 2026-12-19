@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CircleDot, PencilLine, Sparkles } from 'lucide-react';
+import { CircleDot, Eye, PencilLine, RotateCcw, Sparkles } from 'lucide-react';
 import type { ExplainTier, ScienceDataset } from '../shared/types';
 import { ChartCanvas } from './components/chart/ChartCanvas';
+import { ScoreCard } from './components/chart/ScoreCard';
 import { ControlStrip } from './components/ControlStrip';
 import { Badge } from './components/ui/primitives';
 import {
@@ -13,6 +14,7 @@ import {
   type CuratedId,
   type EarthSeriesId,
 } from './datasets/registry';
+import { maskDatasetForReveal, useSketch, type ChartMode } from './hooks/useSketch';
 import { birthYearNote, chartCaption, parseBirthYear, type BirthYearState } from './utils/captions';
 import { formatValue } from './utils/chartMath';
 import { correlationInfo, summarizeSeries } from './utils/statsEngine';
@@ -21,6 +23,7 @@ interface LegendEntry {
   label: string;
   color: string;
   note?: string;
+  dashed?: boolean;
 }
 
 function Legend({ entries }: { entries: LegendEntry[] }) {
@@ -29,8 +32,8 @@ function Legend({ entries }: { entries: LegendEntry[] }) {
       {entries.map((entry) => (
         <li key={entry.label} className="flex items-center gap-1.5">
           <span
-            className="inline-block h-2.5 w-2.5 rounded-full"
-            style={{ background: entry.color }}
+            className={`inline-block h-2.5 w-2.5 rounded-full ${entry.dashed ? 'border border-dashed bg-transparent' : ''}`}
+            style={entry.dashed ? { borderColor: entry.color } : { background: entry.color }}
             aria-hidden="true"
           />
           {entry.label}
@@ -41,7 +44,7 @@ function Legend({ entries }: { entries: LegendEntry[] }) {
   );
 }
 
-function legendFor(dataset: ScienceDataset): LegendEntry[] {
+function legendFor(dataset: ScienceDataset, showSketchLegend: boolean, revealed: boolean): LegendEntry[] {
   const active = getSeries(dataset, dataset.activeSeriesId) ?? dataset.series[0];
   const overlay = getSeries(dataset, dataset.overlaySeriesId);
   if (active.meta.kind === 'bubble') {
@@ -50,28 +53,52 @@ function legendFor(dataset: ScienceDataset): LegendEntry[] {
       { label: 'Farther than the Moon', color: '#38bdf8', note: 'bubble area = asteroid size' },
     ];
   }
-  const entries: LegendEntry[] = [{ label: active.meta.label, color: active.meta.color, note: 'left axis' }];
+  const entries: LegendEntry[] = [
+    { label: active.meta.label, color: active.meta.color, note: revealed ? 'reality' : 'left axis' },
+  ];
   if (overlay) entries.push({ label: 'Sunspot cycle', color: overlay.meta.color, note: 'right axis' });
+  if (showSketchLegend) {
+    entries.push({
+      label: 'Your guess',
+      color: '#f59e0b',
+      note: revealed ? 'dashed' : `${dataset.revealCutoff + 1}–${dataset.endYear}`,
+      dashed: revealed,
+    });
+  }
   return entries;
 }
 
-/** Chart mode control. "Draw It First" is the primary call to action; it is wired up in Batch 2. */
-function ModeSwitch() {
+interface ModeSwitchProps {
+  mode: ChartMode;
+  onChange: (mode: ChartMode) => void;
+}
+
+function ModeSwitch({ mode, onChange }: ModeSwitchProps) {
   return (
     <div
       role="group"
       aria-label="Chart mode"
       className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-line bg-canvas p-1"
     >
-      <span aria-current="true" className="rounded-lg bg-raised px-3 py-1.5 text-sm font-semibold text-ink">
-        Explore
-      </span>
       <button
         type="button"
-        disabled
-        aria-disabled="true"
-        title="Draw It First is wired up in Batch 2"
-        className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-accent/60 bg-accent/10 px-3 py-1.5 text-sm font-semibold text-accent"
+        aria-pressed={mode === 'explore'}
+        onClick={() => onChange('explore')}
+        className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${
+          mode === 'explore' ? 'bg-raised text-ink' : 'text-muted hover:text-ink'
+        }`}
+      >
+        Explore
+      </button>
+      <button
+        type="button"
+        aria-pressed={mode === 'draw'}
+        onClick={() => onChange('draw')}
+        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${
+          mode === 'draw'
+            ? 'bg-accent text-canvas'
+            : 'border border-accent/50 bg-accent/10 text-accent hover:bg-accent/20'
+        }`}
       >
         <PencilLine size={14} aria-hidden="true" />
         Draw It First
@@ -80,7 +107,7 @@ function ModeSwitch() {
   );
 }
 
-/** Structural placeholder for the intelligence panel that arrives in Batch 2. */
+/** Structural placeholder replaced by the full IntelligencePanel in Phase 4. */
 function PanelPlaceholder({ slots }: { slots: string[] }) {
   return (
     <aside
@@ -89,7 +116,7 @@ function PanelPlaceholder({ slots }: { slots: string[] }) {
     >
       <div className="flex items-center justify-between">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Intelligence panel</h2>
-        <Badge tone="accent">Batch 2</Badge>
+        <Badge tone="accent">Phase 4</Badge>
       </div>
       <div className="grid grid-cols-2 gap-2">
         {['Change since birth year', 'Rate per decade', 'Peak year', 'Trend confidence'].map((label) => (
@@ -112,57 +139,94 @@ interface ChartCardProps {
   dataset: ScienceDataset;
   birthYear: BirthYearState;
   tier: ExplainTier;
+  mode: ChartMode;
+  onModeChange: (mode: ChartMode) => void;
 }
 
-function ChartCard({ dataset, birthYear, tier }: ChartCardProps) {
+function ChartCard({ dataset, birthYear, tier, mode, onModeChange }: ChartCardProps) {
   const active = getSeries(dataset, dataset.activeSeriesId) ?? dataset.series[0];
 
   // A per-event distance is not a trend, so asteroids are summarised through their per-year count.
   const perYear = getSeries(dataset, 'approachesPerYear');
   const summarised = active.meta.kind === 'bubble' && perYear ? perYear : active;
 
+  const isLineSeries = active.meta.kind === 'line';
+  const isDrawActive = mode === 'draw' && isLineSeries;
+  const sketchSeries = isDrawActive ? active : undefined;
+
+  const sketch = useSketch({
+    dataset,
+    activeSeries: sketchSeries,
+    active: isDrawActive,
+  });
+
+  // CRITICAL spoiler masking: until revealed, slice dataset to x <= revealCutoff for stats, pins, captions, and AI.
+  const visibleDataset = useMemo(
+    () => maskDatasetForReveal(dataset, isDrawActive && !sketch.revealed ? dataset.revealCutoff : null),
+    [dataset, isDrawActive, sketch.revealed],
+  );
+
+  const visibleSummarised =
+    getSeries(visibleDataset, summarised.meta.id) ?? visibleDataset.series[0];
+
   const stats = useMemo(
     () =>
-      summarizeSeries(summarised.points, {
-        seriesId: summarised.meta.id,
-        unit: summarised.meta.unit,
+      summarizeSeries(visibleSummarised.points, {
+        seriesId: visibleSummarised.meta.id,
+        unit: visibleSummarised.meta.unit,
         birthYear: birthYear.year,
         correlations:
-          dataset.kind === 'earth-sun'
-            ? dataset.series
-                .filter((series) => series.meta.id !== active.meta.id)
-                .map((series) => correlationInfo(active.points, series.meta.id, series.meta.label, series.points))
+          visibleDataset.kind === 'earth-sun'
+            ? visibleDataset.series
+                .filter((series) => series.meta.id !== visibleSummarised.meta.id)
+                .map((series) =>
+                  correlationInfo(
+                    visibleSummarised.points,
+                    series.meta.id,
+                    series.meta.label,
+                    series.points,
+                  ),
+                )
             : [],
       }),
-    [summarised, dataset.kind, dataset.series, active.meta.id, active.points, birthYear.year],
+    [visibleSummarised, visibleDataset.kind, visibleDataset.series, birthYear.year],
   );
 
   const caption = chartCaption({
     stats,
-    seriesLabel: summarised.meta.id === 'approachesPerYear' ? 'Number of close approaches' : summarised.meta.label,
-    place: dataset.place?.name,
+    seriesLabel:
+      visibleSummarised.meta.id === 'approachesPerYear'
+        ? 'Number of close approaches'
+        : visibleSummarised.meta.label,
+    place: visibleDataset.place?.name,
     tier,
   });
 
   const hasPins =
-    resolvePins(dataset).filter(
-      (entry) => entry.pin.seriesId === dataset.activeSeriesId || entry.pin.seriesId === dataset.overlaySeriesId,
+    resolvePins(visibleDataset).filter(
+      (entry) =>
+        entry.pin.seriesId === visibleDataset.activeSeriesId ||
+        entry.pin.seriesId === visibleDataset.overlaySeriesId,
     ).length > 0;
+
+  const birthYearHidden = isDrawActive && !sketch.revealed && birthYear.year !== null && birthYear.year > dataset.revealCutoff;
 
   const notice = birthYear.error
     ? { tone: 'error' as const, text: birthYear.error }
-    : birthYear.year !== null
+    : !birthYearHidden && birthYear.year !== null
       ? (() => {
           const text = birthYearNote(
             birthYear.year,
-            dataset.startYear,
-            dataset.endYear,
-            active.meta.label,
-            active.points.some((point) => Math.round(point.x) === birthYear.year),
+            visibleDataset.startYear,
+            visibleDataset.endYear,
+            visibleSummarised.meta.label,
+            visibleSummarised.points.some((point) => Math.round(point.x) === birthYear.year),
           );
           return text ? { tone: 'note' as const, text } : null;
         })()
       : null;
+
+  const asteroidsAutoSwitched = mode === 'draw' && dataset.activeSeriesId === 'approachesPerYear';
 
   return (
     <>
@@ -181,16 +245,19 @@ function ChartCard({ dataset, birthYear, tier }: ChartCardProps) {
       <section aria-labelledby="chart-title" className="min-w-0 rounded-2xl border border-line bg-surface p-3 lg:p-4">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0 flex-1 basis-72">
-            <h2 id="chart-title" className="truncate text-base font-semibold text-ink">
-              {dataset.title}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id="chart-title" className="truncate text-base font-semibold text-ink">
+                {dataset.title}
+              </h2>
+              {asteroidsAutoSwitched && <Badge tone="solar">Yearly count mode</Badge>}
+            </div>
             <p className="mt-0.5 text-xs leading-5 text-muted">{dataset.subtitle}</p>
           </div>
-          <ModeSwitch />
+          <ModeSwitch mode={mode} onChange={onModeChange} />
         </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <Legend entries={legendFor(dataset)} />
+          <Legend entries={legendFor(dataset, isDrawActive, sketch.revealed)} />
           <p className="flex min-w-0 items-start gap-1.5 text-sm leading-6 text-ink">
             <Sparkles size={16} className="mt-1 shrink-0 text-accent" aria-hidden="true" />
             <span>{caption}</span>
@@ -198,8 +265,58 @@ function ChartCard({ dataset, birthYear, tier }: ChartCardProps) {
         </div>
 
         <div className="mt-2 h-[clamp(300px,52vh,480px)]">
-          <ChartCanvas dataset={dataset} birthYear={birthYear.year} />
+          <ChartCanvas
+            dataset={dataset}
+            birthYear={birthYear.year}
+            sketch={sketch}
+            mode={mode}
+          />
         </div>
+
+        {isDrawActive && (
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-canvas/70 px-3 py-2">
+            <p className="text-xs text-muted">
+              {sketch.revealed
+                ? 'Reality revealed — hover anywhere on the chart to compare year by year.'
+                : sketch.rawPoints.length === 0
+                  ? `Sketch your prediction across ${dataset.revealCutoff + 1}–${dataset.endYear} on the shaded zone.`
+                  : sketch.rawPoints.length === 1
+                    ? 'Keep dragging across the hidden years to enable reveal.'
+                    : 'Ready when you are — reveal reality to score your intuition.'}
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={sketch.clearSketch}
+                disabled={sketch.rawPoints.length === 0 && !sketch.revealed}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-raised disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <RotateCcw size={13} aria-hidden="true" />
+                Clear Sketch
+              </button>
+              {!sketch.revealed && (
+                <button
+                  type="button"
+                  onClick={sketch.reveal}
+                  disabled={!sketch.canReveal}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-canvas transition-colors hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Eye size={13} aria-hidden="true" />
+                  Reveal Reality
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {isDrawActive && sketch.revealed && sketch.result && (
+          <ScoreCard
+            result={sketch.result}
+            shortSketch={sketch.shortSketch}
+            unit={active.meta.unit}
+            onReset={sketch.clearSketch}
+          />
+        )}
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <p className="flex items-center gap-1.5 text-[11px] text-muted">
@@ -226,7 +343,7 @@ function ChartCard({ dataset, birthYear, tier }: ChartCardProps) {
           </p>
         </div>
 
-        {/* Keeps the peak value available to assistive tech until the KPI tiles arrive. */}
+        {/* Keeps the visible peak value available to assistive tech. */}
         <p className="sr-only">
           Peak {formatValue(stats.max.y, stats.unit)} in {Math.round(stats.max.x)}.
         </p>
@@ -262,6 +379,7 @@ export function App() {
   const [overlay, setOverlay] = useState(true);
   const [birthYear, setBirthYear] = useState(() => parseBirthYear('2009'));
   const [tier, setTier] = useState<ExplainTier>('student');
+  const [mode, setMode] = useState<ChartMode>('explore');
 
   // The asteroid snapshot is a separate ~300 KB chunk: fetched after first paint, cached in the registry.
   const [asteroids, setAsteroids] = useState<ScienceDataset | null>(null);
@@ -282,8 +400,18 @@ export function App() {
   const dataset = useMemo(() => {
     if (datasetId === 'city') return buildCityDataset();
     if (datasetId === 'earth-sun') return buildEarthSunDataset({ active: earthSeries, overlay });
+    if (!asteroids) return null;
+    // Asteroids auto-switch: Draw It First uses the yearly close-approach line series instead of event bubbles.
+    if (mode === 'draw' && asteroids.activeSeriesId !== 'approachesPerYear') {
+      return {
+        ...asteroids,
+        activeSeriesId: 'approachesPerYear',
+        subtitle:
+          'Yearly count of asteroid close approaches within 5 Moon-distances, 1900–2025. Automatically switched to yearly counts for sketching.',
+      };
+    }
     return asteroids;
-  }, [datasetId, earthSeries, overlay, asteroids]);
+  }, [datasetId, earthSeries, overlay, asteroids, mode]);
 
   return (
     <main className="mx-auto flex min-h-screen max-w-[1600px] flex-col gap-3 p-3 lg:p-5">
@@ -304,7 +432,13 @@ export function App() {
       <div className="grid flex-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex min-w-0 flex-col gap-3">
           {dataset ? (
-            <ChartCard dataset={dataset} birthYear={birthYear} tier={tier} />
+            <ChartCard
+              dataset={dataset}
+              birthYear={birthYear}
+              tier={tier}
+              mode={mode}
+              onModeChange={setMode}
+            />
           ) : (
             <PendingCard failed={asteroidsFailed} onRetry={loadAsteroids} />
           )}

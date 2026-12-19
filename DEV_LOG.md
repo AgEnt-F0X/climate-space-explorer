@@ -173,3 +173,31 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - Draw It First, the Intelligence panel and CSV upload arrive in Batches 2 and 3.
 - The bubble chart draws 7,727 `<circle>` elements (≈390 ms to switch in dev mode); revisit only if low-end
   devices struggle.
+
+---
+
+## Phase 3 — Draw It First (`Sketch-to-Reveal`)
+
+**Commit:** `feat(sketch): implement Draw It First sketching, spoiler masking, and reveal animation`
+
+### Built
+- `src/hooks/useSketch.ts`: pointer stroke controller, `normalizeSketchToYears` (monotonic per-year binning
+  with flat end-extension and `< 25%` `shortSketch` flag), `buildGapPolygons` (sign-crossing split for clean
+  non-self-intersecting gap shading), and `maskDatasetForReveal` (strict `x <= revealCutoff` spoiler masking
+  across series and resolved pins).
+- `src/components/chart/SketchLayer.tsx`: translucent `"Draw your guess (1996–2025)"` zone, dashed cutoff
+  divider, pointer-captured `touchAction: 'none'` drawing surface mapped strictly via `svg.getBoundingClientRect()`
+  and d3 scale inversion clamped to the hidden zone.
+- `src/components/chart/RevealLayer.tsx`: one-shot CSS `stroke-dashoffset` reality reveal (skipped under
+  `prefers-reduced-motion: reduce`), fading gap-shading polygons, overlay reveal, and largest-gap connector.
+- `src/components/chart/ScoreCard.tsx`: `Data Intuition Score: XX%`, bias chip, largest-gap year, slope
+  comparison, coaching note (flagging short sketches), and `Draw Again`.
+- `src/components/chart/LineChart.tsx`, `TooltipOverlay.tsx`, `ChartCanvas.tsx`, `App.tsx`: enabled `Draw It First`
+  mode switch, auto-switched `Space: Asteroids` to `approachesPerYear` in draw mode, clipped real curves and
+  masked stats/pins/captions/`BirthYearMarker` pre-reveal, cleared sketch on dataset/series/city change.
+- `src/index.css`: `reveal-draw` and `reveal-fade` keyframes with reduced-motion override.
+- `src/test/sketch.test.ts`: unit tests for binning, gap polygons, and spoiler masking.
+
+### Verified
+- `npx tsc --noEmit` → clean. `npx vitest run --reporter=dot` → **74 passed / 74**.
+

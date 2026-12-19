@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import type { DataPoint, Series } from '../../../shared/types';
 import { formatDayFromDecimalYear } from '../../datasets/dateMath';
 import { bubbleRadius, formatValue, nearestBubble, nearestByX, type Scales } from '../../utils/chartMath';
@@ -20,6 +20,12 @@ interface Props {
   series: Series;
   overlaySeries?: Series;
   birthYear?: number | null;
+  /** Restricts hover surface and lookup to `x <= maxX` (Draw It First pre-reveal). */
+  maxX?: number;
+  /** Optional binned sketch points shown in tooltip post-reveal for hidden years. */
+  sketchPoints?: DataPoint[];
+  /** Optional external ref to the underlying `<svg>` element (used by SketchLayer). */
+  svgRef?: RefObject<SVGSVGElement | null>;
   /** Static data layers (drawn below the hover surface). */
   children: ReactNode;
   /** Interactive layers such as pins (drawn above the hover surface). */
@@ -44,11 +50,25 @@ const sameHover = (a: HoverState | null, b: HoverState | null): boolean =>
  * transparent `<rect>`, so moving the mouse or a finger re-renders only the crosshair and tooltip —
  * never the memoized data paths passed in as `children`.
  */
-export function TooltipOverlay({ width, height, scales, series, overlaySeries, birthYear, children, aboveHover }: Props) {
+export function TooltipOverlay({
+  width,
+  height,
+  scales,
+  series,
+  overlaySeries,
+  birthYear,
+  maxX,
+  sketchPoints,
+  svgRef: externalSvgRef,
+  children,
+  aboveHover,
+}: Props) {
   const [hover, setHover] = useState<HoverState | null>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
+  const internalSvgRef = useRef<SVGSVGElement>(null);
+  const svgRef = externalSvgRef ?? internalSvgRef;
   const { plot } = scales;
   const isBubble = series.meta.kind === 'bubble';
+  const hoverWidth = maxX !== undefined ? Math.max(0, scales.x(maxX) - plot.x) : plot.w;
 
   const update = (event: ReactPointerEvent<SVGRectElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -58,18 +78,23 @@ export function TooltipOverlay({ width, height, scales, series, overlaySeries, b
     let next: HoverState | null = null;
     if (isBubble) {
       const point = nearestBubble(series.points, scales, px, py);
-      if (point) next = { point, overlayPoint: null, px: scales.x(point.x), py: scales.yLeft(point.y), overlayY: null };
+      if (point && (maxX === undefined || point.x <= maxX)) {
+        next = { point, overlayPoint: null, px: scales.x(point.x), py: scales.yLeft(point.y), overlayY: null };
+      }
     } else {
-      const point = nearestByX(series.points, scales.x.invert(px));
-      if (point) {
-        const overlayPoint = overlaySeries ? nearestByX(overlaySeries.points, point.x) : null;
-        next = {
-          point,
-          overlayPoint,
-          px: scales.x(point.x),
-          py: scales.yLeft(point.y),
-          overlayY: overlayPoint && scales.yRight ? scales.yRight(overlayPoint.y) : null,
-        };
+      const targetX = scales.x.invert(px);
+      if (maxX === undefined || targetX <= maxX) {
+        const point = nearestByX(series.points, targetX);
+        if (point && (maxX === undefined || point.x <= maxX)) {
+          const overlayPoint = overlaySeries ? nearestByX(overlaySeries.points, point.x) : null;
+          next = {
+            point,
+            overlayPoint,
+            px: scales.x(point.x),
+            py: scales.yLeft(point.y),
+            overlayY: overlayPoint && scales.yRight ? scales.yRight(overlayPoint.y) : null,
+          };
+        }
       }
     }
     setHover((previous) => (sameHover(previous, next) ? previous : next));
@@ -77,10 +102,10 @@ export function TooltipOverlay({ width, height, scales, series, overlaySeries, b
 
   const clear = () => setHover(null);
 
-  // A resize moves the data under the pointer and no pointerleave ever fires: drop the stale tooltip.
+  // A resize or reveal-cutoff change moves the data under the pointer: drop the stale tooltip.
   useEffect(() => {
     setHover(null);
-  }, [width, height]);
+  }, [width, height, maxX]);
 
   // Taps outside the chart (phones) or the pointer leaving the window should dismiss the tooltip too.
   useEffect(() => {
@@ -130,6 +155,12 @@ export function TooltipOverlay({ width, height, scales, series, overlaySeries, b
       if (hover.overlayPoint && overlaySeries) {
         rows.push({ label: overlaySeries.meta.label, value: formatValue(hover.overlayPoint.y, overlaySeries.meta.unit) });
       }
+      if (sketchPoints && sketchPoints.length > 0) {
+        const guess = nearestByX(sketchPoints, hover.point.x);
+        if (guess && Math.abs(guess.x - hover.point.x) <= 0.6) {
+          rows.push({ label: 'Your guess', value: formatValue(guess.y, series.meta.unit) });
+        }
+      }
     }
   }
 
@@ -149,7 +180,7 @@ export function TooltipOverlay({ width, height, scales, series, overlaySeries, b
         <rect
           x={plot.x}
           y={plot.y}
-          width={plot.w}
+          width={hoverWidth}
           height={plot.h}
           fill="transparent"
           style={{ touchAction: 'pan-y', cursor: isBubble ? 'pointer' : 'crosshair' }}

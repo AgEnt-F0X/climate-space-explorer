@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 
-type Tone = 'neutral' | 'accent' | 'solar' | 'coral' | 'ok';
+export type BadgeTone = 'neutral' | 'accent' | 'solar' | 'coral' | 'ok';
 
-const TONE: Record<Tone, string> = {
+const TONE: Record<BadgeTone, string> = {
   neutral: 'border-line bg-raised text-muted',
   accent: 'border-accent/40 bg-accent/10 text-accent',
   solar: 'border-solar/40 bg-solar/10 text-solar',
@@ -10,7 +10,7 @@ const TONE: Record<Tone, string> = {
   ok: 'border-ok/40 bg-ok/10 text-ok',
 };
 
-export function Badge({ tone = 'neutral', children, className = '' }: { tone?: Tone; children: ReactNode; className?: string }) {
+export function Badge({ tone = 'neutral', children, className = '' }: { tone?: BadgeTone; children: ReactNode; className?: string }) {
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4 ${TONE[tone]} ${className}`}

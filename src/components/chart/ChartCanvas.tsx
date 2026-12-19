@@ -1,9 +1,11 @@
 import { useMemo, useRef } from 'react';
+import { scaleLinear, scaleSqrt } from 'd3-scale';
 import type { DataPoint, ScienceDataset } from '../../../shared/types';
 import { getSeries, resolvePins } from '../../datasets/registry';
 import { useElementSize } from '../../hooks/useElementSize';
 import { useScales } from '../../hooks/useScales';
 import type { ChartMode, SketchController } from '../../hooks/useSketch';
+import { BUBBLE_RADIUS, type Scales } from '../../utils/chartMath';
 import { Axes } from './Axes';
 import { BirthYearMarker } from './BirthYearMarker';
 import { BubbleChart } from './BubbleChart';
@@ -20,21 +22,91 @@ interface Props {
   birthYear: number | null;
   mode: ChartMode;
   sketch: SketchController;
+  /** Compact 132px live preview inside the bottom Observatory Telemetry Dock. */
+  compact?: boolean;
+}
+
+function buildCompactScales(
+  width: number,
+  height: number,
+  points: DataPoint[],
+  kind: 'line' | 'bubble',
+  overlayPoints?: DataPoint[],
+): Scales | null {
+  if (width < 60 || height < 50 || points.length === 0) return null;
+  const hasRight = Boolean(overlayPoints && overlayPoints.length > 0);
+  const top = 10;
+  const bottom = 20;
+  const left = 40;
+  const right = hasRight ? 40 : 14;
+  const plot = { x: left, y: top, w: width - left - right, h: height - top - bottom };
+  if (plot.w < 10 || plot.h < 10) return null;
+
+  const xs = points.filter((p) => Number.isFinite(p.x)).map((p) => p.x);
+  let xMin = Math.floor(Math.min(...xs));
+  let xMax = Math.ceil(Math.max(...xs));
+  if (xMin === xMax) {
+    xMin -= 0.5;
+    xMax += 0.5;
+  }
+  const yBottom = plot.y + plot.h;
+  const x = scaleLinear().domain([xMin, xMax]).range([plot.x, plot.x + plot.w]).clamp(true);
+
+  const vals = points.map((p) => p.y).filter((v) => Number.isFinite(v));
+  let min = Math.min(...vals);
+  let max = Math.max(...vals);
+  if (kind === 'bubble') {
+    min = 0;
+    if (max <= 0) max = 1;
+  } else {
+    if (max - min < 1e-9) {
+      min -= Math.max(1, Math.abs(min) * 0.5);
+      max += Math.max(1, Math.abs(max) * 0.5);
+    }
+    const pad = (max - min) * 0.1;
+    const startsNearZero = min >= 0 && min < 0.15 * max;
+    min = startsNearZero ? 0 : min - pad;
+    max += pad;
+  }
+  const yLeft = scaleLinear().domain([min, max]).nice(3).range([yBottom, plot.y]).clamp(true);
+
+  let yRight = null;
+  if (hasRight && overlayPoints) {
+    const ov = overlayPoints.map((p) => p.y).filter((v) => Number.isFinite(v));
+    let oMin = Math.min(...ov);
+    let oMax = Math.max(...ov);
+    if (oMin >= 0 && oMin < 0.15 * oMax) oMin = 0;
+    yRight = scaleLinear().domain([oMin, oMax]).nice(3).range([yBottom, plot.y]).clamp(true);
+  }
+
+  let r = null;
+  if (kind === 'bubble') {
+    const sizes = points.map((p) => p.size).filter((s): s is number => typeof s === 'number' && s > 0);
+    if (sizes.length > 0) {
+      const lo = Math.min(...sizes);
+      const hi = Math.max(...sizes);
+      r = scaleSqrt()
+        .domain(lo === hi ? [lo / 2, hi * 2] : [lo, hi])
+        .range([2.5, Math.min(11, BUBBLE_RADIUS[1])])
+        .clamp(true);
+    }
+  }
+
+  return { width, height, plot, x, yLeft, yRight, r };
 }
 
 /**
  * Hosts the chart: measures its container, builds the scales and lays out the layers in
  * paint order — static data (memoized) → reveal/sketch layers → hover surface → pins.
- * `useScales` returns null until the container has a real size, so no SVG path is ever built
- * from a 0×0 measurement.
+ * Zero CSS 3D transforms or backdrop-filter are ever applied above this SVG.
  */
-export function ChartCanvas({ dataset, birthYear, mode, sketch }: Props) {
+export function ChartCanvas({ dataset, birthYear, mode, sketch, compact = false }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const size = useElementSize(containerRef);
 
   const active = getSeries(dataset, dataset.activeSeriesId);
-  const isDrawMode = mode === 'draw' && active?.meta.kind === 'line';
+  const isDrawMode = !compact && mode === 'draw' && active?.meta.kind === 'line';
   // Spoiler mask is active whenever Draw It First has not revealed yet.
   const revealCutoff = isDrawMode && !sketch.revealed ? dataset.revealCutoff : undefined;
   const overlay = getSeries(dataset, dataset.overlaySeriesId);
@@ -57,21 +129,33 @@ export function ChartCanvas({ dataset, birthYear, mode, sketch }: Props) {
     };
   }, [overlay, revealCutoff]);
 
-  const scales = useScales({
+  const fullScales = useScales({
     size,
     points,
     kind: active?.meta.kind ?? 'line',
     overlayPoints,
   });
 
+  const compactScales = useMemo(
+    () =>
+      compact
+        ? buildCompactScales(size.width, size.height, points, active?.meta.kind ?? 'line', overlayPoints)
+        : null,
+    [compact, size.width, size.height, points, active?.meta.kind, overlayPoints],
+  );
+
+  const scales = compact ? compactScales : fullScales;
+
   const pins = useMemo(() => {
+    if (compact) return [];
     const resolved = resolvePins(dataset).filter(
       (entry) => entry.pin.seriesId === dataset.activeSeriesId || entry.pin.seriesId === dataset.overlaySeriesId,
     );
     return revealCutoff !== undefined ? resolved.filter((entry) => entry.pin.x <= revealCutoff) : resolved;
-  }, [dataset, revealCutoff]);
+  }, [compact, dataset, revealCutoff]);
 
   const markerYear =
+    !compact &&
     birthYear !== null &&
     birthYear >= dataset.startYear &&
     birthYear <= (revealCutoff ?? dataset.endYear) &&
@@ -80,7 +164,7 @@ export function ChartCanvas({ dataset, birthYear, mode, sketch }: Props) {
       : null;
 
   return (
-    <div ref={containerRef} className="relative h-full min-h-[240px] w-full select-none">
+    <div ref={containerRef} className={`relative h-full w-full select-none ${compact ? 'min-h-[96px]' : 'min-h-[240px]'}`}>
       {active && scales ? (
         <TooltipOverlay
           width={scales.width}
@@ -111,6 +195,7 @@ export function ChartCanvas({ dataset, birthYear, mode, sketch }: Props) {
             leftLabel={active.meta.unitLong}
             rightLabel={overlay?.meta.unitLong}
             xLabel={dataset.xUnit === 'index' ? 'Row number' : 'Year'}
+            compact={compact}
           />
           {active.meta.kind === 'bubble' ? (
             <BubbleChart series={active} scales={scales} />
@@ -150,7 +235,9 @@ export function ChartCanvas({ dataset, birthYear, mode, sketch }: Props) {
           )}
         </TooltipOverlay>
       ) : (
-        <div className="flex h-full items-center justify-center text-sm text-muted">Preparing the chart…</div>
+        <div className="flex h-full items-center justify-center font-mono text-[11px] text-muted">
+          Initializing telemetry…
+        </div>
       )}
     </div>
   );

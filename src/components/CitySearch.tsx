@@ -179,8 +179,8 @@ export function CitySearch({ value, onChange, load, className = '', compact = fa
           blurTimer.current = window.setTimeout(() => close(true), 150);
         }}
         onKeyDown={onKeyDown}
-        className={`w-full rounded-xl border border-line bg-canvas text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent/60 ${
-          compact ? 'py-1.5 pl-7 text-xs' : 'py-2 pl-8 text-sm'
+        className={`w-full border border-white/20 bg-black/80 font-mono text-ink outline-none transition-colors placeholder:text-muted/60 focus:border-accent ${
+          compact ? 'py-1.5 pl-7 text-[11px]' : 'py-2 pl-8 text-xs'
         } ${rightPad}`}
       />
 
@@ -210,7 +210,7 @@ export function CitySearch({ value, onChange, load, className = '', compact = fa
           id={listId}
           role="listbox"
           aria-label="Matching cities"
-          className="absolute top-full left-0 z-40 mt-1 max-h-64 w-full min-w-56 overflow-y-auto rounded-xl border border-line bg-surface py-1 shadow-[0_14px_40px_rgba(0,0,0,0.5)]"
+          className="absolute top-full left-0 z-40 mt-1 max-h-64 w-full min-w-56 overflow-y-auto border border-white/20 bg-[#050810] py-1 shadow-[0_14px_40px_rgba(0,0,0,0.85)]"
         >
           {searchState === 'searching' && (
             <li className="px-3 py-2 text-xs text-muted" role="status">

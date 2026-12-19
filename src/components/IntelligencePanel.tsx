@@ -1,19 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect } from 'react';
+import { X } from 'lucide-react';
 import type {
   CorrelationInfo,
-  ExplainKind,
-  ExplainRequest,
+  ExplainResponse,
   ExplainTier,
   JargonLabel,
   ScienceDataset,
-  SketchResult,
   StatsSummary,
 } from '../../shared/types';
-import { buildExplainerPayload } from '../../shared/explainPayload';
-import { getSeries, type ResolvedPin } from '../datasets/registry';
-import { useExplainer, type ExplainerSource, type ExplainerStatus } from '../hooks/useExplainer';
-import { buildFallbackExplainer } from '../api/fallbackExplainer';
-import { fetchExplanation, getCachedExplanation } from '../api/explainClient';
+import type { ExplainerSource, ExplainerStatus } from '../hooks/useExplainer';
 import { AiExplainer } from './panel/AiExplainer';
 import { AskThisChart } from './panel/AskThisChart';
 import { CorrelationCard } from './panel/CorrelationCard';
@@ -21,198 +16,219 @@ import { JargonCard } from './panel/JargonCard';
 import { KpiTiles } from './panel/KpiTiles';
 import { SourceDrawer } from './panel/SourceDrawer';
 
+export type DrawerTab = 'brief' | 'ask' | 'sources';
+
+export interface QaHistoryItem {
+  question: string;
+  answer: string;
+  source: ExplainerSource;
+}
+
 interface Props {
+  open: boolean;
+  tab: DrawerTab;
+  onTabChange: (tab: DrawerTab) => void;
+  onClose: () => void;
   visibleDataset: ScienceDataset;
   stats: StatsSummary;
-  visiblePins: ResolvedPin[];
   tier: ExplainTier;
   birthYear: number | null;
   masked: boolean;
-  sketchResult: SketchResult | null;
-  /** Column translations for an uploaded CSV; omitted for curated datasets. */
+  explainer: {
+    data: ExplainResponse | null;
+    status: ExplainerStatus;
+    source: ExplainerSource;
+  };
+  chips: readonly [string, string];
+  qaAnswer: string | null;
+  qaStatus: ExplainerStatus;
+  qaSource: ExplainerSource;
+  qaHistory: QaHistoryItem[];
+  onAsk: (question: string) => void;
+  earthCorrelations: {
+    tempVsSunspots: CorrelationInfo | null;
+    tempVsCo2: CorrelationInfo | null;
+  };
   jargon: {
-    /** Headers in file order, each with its current label. */
     entries: { header: string; label: JargonLabel }[];
     status: ExplainerStatus;
     source: ExplainerSource;
   } | null;
 }
 
-function starterChipsFor(dataset: ScienceDataset, masked: boolean): readonly [string, string] {
-  if (dataset.kind === 'csv') {
-    return masked ? ['What is the overall trend?', 'Which point stands out?'] : ['What is the overall trend?', 'Which point stands out most?'];
-  }
-  if (dataset.kind === 'city') {
-    return masked
-      ? ['How did temperature shift by 1995?', 'Is this natural variation?']
-      : ['Is this natural variation?', 'Which year was warmest?'];
-  }
-  if (dataset.kind === 'earth-sun') {
-    if (dataset.activeSeriesId === 'co2') {
-      return ['Why does CO₂ rise every year?', 'Do sunspots drive CO₂?'];
-    }
-    return masked
-      ? ['Why did 1991 dip?', 'Is this natural variation?']
-      : ['Why did 1991 dip?', 'Is this natural variation?'];
-  }
-  return ['Why did close approaches spike?', 'Are asteroids hitting more often?'];
-}
+const TABS: readonly { id: DrawerTab; label: string }[] = [
+  { id: 'brief', label: 'Brief' },
+  { id: 'ask', label: 'Ask' },
+  { id: 'sources', label: 'Sources' },
+];
 
+/**
+ * State 3: Tabbed Slide-Over Mission Dossier (INTEL DRAWER).
+ * Keeps the Observatory uncluttered while preserving 100% of grounded AI, stats, Q&A, and sources.
+ */
 export function IntelligencePanel({
+  open,
+  tab,
+  onTabChange,
+  onClose,
   visibleDataset,
   stats,
-  visiblePins,
   tier,
   birthYear,
   masked,
-  sketchResult,
+  explainer,
+  chips,
+  qaAnswer,
+  qaStatus,
+  qaSource,
+  qaHistory,
+  onAsk,
+  earthCorrelations,
   jargon,
 }: Props) {
-  const activeSeries = getSeries(visibleDataset, visibleDataset.activeSeriesId) ?? visibleDataset.series[0];
-  const phase = masked ? 'draw-hidden' : sketchResult ? 'draw-revealed' : 'explore';
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
   const windowEnd = visibleDataset.endYear;
 
-  const explainPayload = useMemo<ExplainRequest>(
-    () =>
-      buildExplainerPayload({
-        kind: 'explain',
-        tier,
-        dataset: visibleDataset,
-        series: activeSeries,
-        stats,
-        phase,
-        windowStart: visibleDataset.startYear,
-        windowEnd,
-        pins: visiblePins.map((entry) => ({ x: entry.pin.x, title: entry.pin.title })),
-        sketch: sketchResult,
-      }),
-    [tier, visibleDataset, activeSeries, stats, phase, windowEnd, visiblePins, sketchResult],
-  );
-
-  const explainer = useExplainer(explainPayload);
-
-  // Interactive "Ask this chart" state
-  const [qaPayload, setQaPayload] = useState<ExplainRequest | null>(null);
-  const [qaAnswer, setQaAnswer] = useState<string | null>(null);
-  const [qaStatus, setQaStatus] = useState<'enhancing' | 'ready'>('ready');
-  const [qaSource, setQaSource] = useState<'ai' | 'fallback'>('fallback');
-
-  const contextResetKey = `${visibleDataset.id}|${visibleDataset.activeSeriesId}|${tier}|${phase}|${windowEnd}`;
-  useEffect(() => {
-    setQaPayload(null);
-    setQaAnswer(null);
-    setQaStatus('ready');
-  }, [contextResetKey]);
-
-  useEffect(() => {
-    if (!qaPayload) return;
-    const fallback = buildFallbackExplainer(qaPayload);
-    setQaAnswer(fallback.answer ?? fallback.headline);
-
-    const cached = getCachedExplanation(qaPayload);
-    if (cached) {
-      setQaAnswer(cached.response.answer ?? cached.response.headline);
-      setQaSource(cached.source);
-      setQaStatus('ready');
-      return;
-    }
-
-    setQaSource('fallback');
-    setQaStatus('enhancing');
-    const controller = new AbortController();
-    fetchExplanation(qaPayload, controller.signal).then(
-      ({ response, source }) => {
-        if (!controller.signal.aborted) {
-          setQaAnswer(response.answer ?? response.headline);
-          setQaSource(source);
-          setQaStatus('ready');
-        }
-      },
-      () => {
-        if (!controller.signal.aborted) {
-          setQaStatus('ready');
-          setQaSource('fallback');
-        }
-      },
-    );
-
-    return () => controller.abort();
-  }, [qaPayload]);
-
-  const handleAsk = (question: string) => {
-    const payload = buildExplainerPayload({
-      kind: 'qa' as ExplainKind,
-      tier,
-      dataset: visibleDataset,
-      series: activeSeries,
-      stats,
-      phase,
-      windowStart: visibleDataset.startYear,
-      windowEnd,
-      pins: visiblePins.map((entry) => ({ x: entry.pin.x, title: entry.pin.title })),
-      sketch: sketchResult,
-      question,
-    });
-    setQaPayload(payload);
-  };
-
-  // Code-computed Earth × Sun correlations (on the visible window so spoiler masking holds)
-  const earthCorrelations = useMemo(() => {
-    if (visibleDataset.kind !== 'earth-sun') {
-      return { tempVsSunspots: null as CorrelationInfo | null, tempVsCo2: null as CorrelationInfo | null };
-    }
-    const fromStats = (id: string) => stats.correlations.find((c) => c.seriesId === id) ?? null;
-    return {
-      tempVsSunspots: fromStats('sunspots'),
-      tempVsCo2: fromStats('co2'),
-    };
-  }, [visibleDataset.kind, stats.correlations]);
-
   return (
-    <aside
-      aria-label="Intelligence panel"
-      className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Intelligence panel</h2>
-        <span className="truncate text-[11px] tabular-nums text-muted">
-          {visibleDataset.xUnit === 'index' ? `Rows ${visibleDataset.startYear}–${windowEnd}` : `${visibleDataset.startYear}–${windowEnd}`}
-        </span>
-      </div>
-
-      <KpiTiles stats={stats} birthYear={birthYear} masked={masked} xUnit={visibleDataset.xUnit} />
-
-      {jargon && <JargonCard entries={jargon.entries} status={jargon.status} source={jargon.source} />}
-
-      <AiExplainer
-        tier={tier}
-        data={explainer.data}
-        status={explainer.status}
-        source={explainer.source}
-        masked={masked}
-        windowEnd={windowEnd}
+    <div className="pointer-events-auto fixed inset-0 z-30 flex justify-end">
+      {/* Subtle backdrop */}
+      <div
+        className="absolute inset-0 bg-black/55"
+        aria-hidden="true"
+        onClick={onClose}
       />
 
-      <AskThisChart
-        chips={starterChipsFor(visibleDataset, masked)}
-        answer={qaAnswer}
-        status={qaStatus}
-        source={qaSource}
-        masked={masked}
-        windowEnd={windowEnd}
-        onAsk={handleAsk}
-      />
+      {/* Slide-over Mission Dossier */}
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label="Intel Dossier"
+        className="relative flex h-full w-full flex-col border-l border-white/15 bg-[#050810]/95 shadow-[-24px_0_60px_rgba(0,0,0,0.85)] sm:w-[420px]"
+      >
+        {/* Drawer header */}
+        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
+          <div>
+            <p className="telemetry-eyebrow text-accent">[SOF-3 · INTEL DOSSIER]</p>
+            <h2 className="font-display mt-0.5 text-base font-bold text-ink">
+              {visibleDataset.title}
+            </h2>
+          </div>
+          <button
+            type="button"
+            aria-label="Close intel dossier"
+            onClick={onClose}
+            className="border border-white/15 p-1.5 text-muted transition-colors hover:border-white/35 hover:text-ink"
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
+        </div>
 
-      {visibleDataset.kind === 'earth-sun' && (
-        <CorrelationCard
-          tempVsSunspots={earthCorrelations.tempVsSunspots}
-          tempVsCo2={earthCorrelations.tempVsCo2}
-          masked={masked}
-          windowEnd={windowEnd}
-        />
-      )}
+        {/* 3 clean tabs */}
+        <div role="tablist" aria-label="Dossier sections" className="grid grid-cols-3 border-b border-white/10 bg-black/50">
+          {TABS.map((item) => {
+            const active = item.id === tab;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onTabChange(item.id)}
+                className={`border-b-2 py-2.5 font-mono text-[11px] tracking-[0.16em] uppercase transition-colors ${
+                  active
+                    ? 'border-accent bg-white/5 font-semibold text-ink'
+                    : 'border-transparent text-muted hover:text-ink'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
 
-      <SourceDrawer sources={visibleDataset.sources} glossaryKeys={visibleDataset.glossaryKeys} />
-    </aside>
+        {/* Tab body */}
+        <div className="flex-1 space-y-3 overflow-y-auto p-4">
+          {tab === 'brief' && (
+            <>
+              <KpiTiles stats={stats} birthYear={birthYear} masked={masked} xUnit={visibleDataset.xUnit} />
+              <AiExplainer
+                tier={tier}
+                data={explainer.data}
+                status={explainer.status}
+                source={explainer.source}
+                masked={masked}
+                windowEnd={windowEnd}
+              />
+              {visibleDataset.kind === 'earth-sun' && (
+                <CorrelationCard
+                  tempVsSunspots={earthCorrelations.tempVsSunspots}
+                  tempVsCo2={earthCorrelations.tempVsCo2}
+                  masked={masked}
+                  windowEnd={windowEnd}
+                />
+              )}
+            </>
+          )}
+
+          {tab === 'ask' && (
+            <>
+              <AskThisChart
+                chips={chips}
+                answer={qaAnswer}
+                status={qaStatus}
+                source={qaSource}
+                masked={masked}
+                windowEnd={windowEnd}
+                onAsk={onAsk}
+              />
+              {qaHistory.length > 1 && (
+                <div className="space-y-2 border-t border-white/10 pt-3">
+                  <p className="telemetry-eyebrow">Recent queries</p>
+                  {qaHistory
+                    .slice(0, -1)
+                    .reverse()
+                    .map((entry, idx) => (
+                      <div key={idx} className="border border-white/10 bg-black/60 p-2.5 text-xs">
+                        <p className="font-mono text-[10px] text-accent">Q: {entry.question}</p>
+                        <p className="mt-1 leading-5 text-muted">{entry.answer}</p>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === 'sources' && (
+            <>
+              {jargon && (
+                <JargonCard entries={jargon.entries} status={jargon.status} source={jargon.source} />
+              )}
+              <SourceDrawer
+                sources={visibleDataset.sources}
+                glossaryKeys={visibleDataset.glossaryKeys}
+                defaultOpen
+              />
+            </>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="border-t border-white/10 bg-black/70 px-4 py-2 font-mono text-[9px] tracking-[0.14em] text-muted/75 uppercase">
+          {visibleDataset.xUnit === 'index'
+            ? `Rows ${visibleDataset.startYear}–${windowEnd} · Local math verified`
+            : `${visibleDataset.startYear}–${windowEnd} · Local math verified`}
+        </div>
+      </aside>
+    </div>
   );
 }

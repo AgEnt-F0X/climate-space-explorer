@@ -449,3 +449,24 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
   path intact, native jargon labels, coaching prompt, default-year delta, no-fetch initial city).
 - `npm run build` → OK (381.48 kB / 124.56 kB gzip first screen; lazy chunks unchanged).
 - `git ls-files | grep -i env` → `.env.example` only; `.env.local` ignored by `*.local`. Not pushed.
+
+---
+
+## Phase 9 — Full 3D Space Observatory Recreation (Branch: `ui-overhaul`)
+
+**Commit:** `feat(ui): recreate full 3D Space Observatory with Three.js and 3-state HUD`
+
+### Built
+- Reset `ui-overhaul` cleanly to `main` (`3af98d9`), installed `three` + `@types/three`, and fetched `public/textures/earth-day.jpg` (`512.6 kB`, procedural Canvas2D fallback renders on frame 1 so the globe never flashes black).
+- `src/components/SpaceScene3D.tsx` (lazy-loaded via `React.lazy` + `Suspense`): raw `three` WebGL scene with 1,200 stars, Earth sphere + day/night terminator lighting + custom GLSL Fresnel atmosphere rim, mode-reactive City beacon pin (smoothly rotates selected `lat`/`lon` to camera), Solar corona (`earth-sun`, boosted when `sunspotsActive`), Asteroid 1 LD lunar ring + 3 tilted coral/cyan/indigo elliptical orbits (`asteroids`), CSV emerald wireframe hologram (`csv`), drag-to-orbit, and smooth `horizonMode` transition into a *Populous*-style planetary horizon. Includes StrictMode cleanup, `webglcontextlost` CSS fallback, `visibilitychange` pause, and `prefers-reduced-motion` static frame mode.
+- 3-state anti-clutter obsidian `#000` architecture (`src/App.tsx`, `src/components/ControlStrip.tsx`, `src/components/IntelligencePanel.tsx`, `src/components/ui/primitives.tsx`):
+  - **State 1 (`OBSERVATORY`):** Full-viewport 3D globe, 52px frameless top bar, upper-left frameless telemetry + active controls + 2 hairline KPIs, upper-right `SOF-3` Intel Inset (`INTEL DOSSIER →` / `ASK CHART`), bottom telemetry dock (giant hero readout + 132px `<ChartCanvas compact />` + `EXPAND CHART` + glowing `✦ DRAW IT FIRST`).
+  - **State 2 (`STUDIO / DRAW`):** `horizonMode = true`, solid `#050810` chart stage (zero `backdrop-filter`, zero CSS 3D transform), `← 3D OBSERVATORY`, full `ChartCanvas`, diagonal hatched prediction zone, `ScoreCard`.
+  - **State 3 (`INTEL DRAWER`):** Right slide-over tabbed Mission Dossier (`BRIEF` | `ASK` | `SOURCES`) sharing a single `useExplainer` request with the `SOF-3` inset.
+- Chart & panel craft: added `compact?: boolean` to `ChartCanvas.tsx` & `Axes.tsx` (no edits to `src/utils/chartMath.ts` or `src/hooks/*`), glowing `LineChart` stroke, mono `JetBrains Mono` ticks, `ScoreCard` gauge, visual `|r|` magnitude bars in `CorrelationCard`, obsidian styling across `KpiTiles`, `AiExplainer`, `AskThisChart`, `JargonCard`, `SourceDrawer`, `CitySearch`, `CoachLine`, and `CsvUploader`.
+
+### Verified
+- `npx tsc --noEmit` → clean.
+- `npx vitest run --reporter=dot` → **140 passed / 140** (11 files).
+- `npm run build` → OK (first-screen JS `394.01 kB` / `127.79 kB` gzip, CSS `41.24 kB` / `7.62 kB` gzip; lazy `SpaceScene3D` `554.93 kB` / `139.98 kB` gzip; lazy `asteroids-cad`, `csvImport`, `sample-messy` intact). Built with `RAYON_NUM_THREADS=1` and `NODE_OPTIONS=--max-old-space-size=1024`.
+- Zero backend/logic/test edits. No browser automation run.

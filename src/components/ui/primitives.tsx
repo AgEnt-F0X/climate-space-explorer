@@ -3,11 +3,11 @@ import type { ReactNode } from 'react';
 export type BadgeTone = 'neutral' | 'accent' | 'solar' | 'coral' | 'ok';
 
 const TONE: Record<BadgeTone, string> = {
-  neutral: 'border-line bg-raised text-muted',
-  accent: 'border-accent/40 bg-accent/10 text-accent',
-  solar: 'border-solar/40 bg-solar/10 text-solar',
-  coral: 'border-coral/40 bg-coral/10 text-coral',
-  ok: 'border-ok/40 bg-ok/10 text-ok',
+  neutral: 'border-white/20 bg-white/5 text-muted',
+  accent: 'border-accent/45 bg-accent/10 text-accent',
+  solar: 'border-solar/45 bg-solar/10 text-solar',
+  coral: 'border-coral/45 bg-coral/10 text-coral',
+  ok: 'border-ok/45 bg-ok/10 text-ok',
 };
 
 export function Badge({
@@ -19,13 +19,12 @@ export function Badge({
   tone?: BadgeTone;
   children: ReactNode;
   className?: string;
-  /** Optional tooltip explaining the badge. */
   title?: string;
 }) {
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4 ${TONE[tone]} ${className}`}
+      className={`inline-flex items-center gap-1.5 border px-2 py-0.5 font-mono text-[10px] font-medium leading-4 tracking-wider uppercase ${TONE[tone]} ${className}`}
     >
       {children}
     </span>
@@ -45,12 +44,11 @@ interface SegmentedProps<T extends string> {
   onChange: (value: T) => void;
   ariaLabel: string;
   size?: 'sm' | 'md';
-  /** Halves the inner padding (2px instead of 4px) for the compact phone strip. */
   dense?: boolean;
   className?: string;
 }
 
-/** Segmented toggle. The selected option is filled with the accent colour. */
+/** Crisp hairline segmented toggle. */
 export function Segmented<T extends string>({
   value,
   options,
@@ -64,7 +62,7 @@ export function Segmented<T extends string>({
     <div
       role="group"
       aria-label={ariaLabel}
-      className={`inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-line bg-canvas ${dense ? 'p-0.5' : 'p-1'} ${className}`}
+      className={`inline-flex max-w-full items-center gap-0.5 overflow-x-auto border border-white/15 bg-black/75 ${dense ? 'p-0.5' : 'p-1'} ${className}`}
     >
       {options.map((option) => {
         const selected = option.value === value;
@@ -76,12 +74,12 @@ export function Segmented<T extends string>({
             disabled={option.disabled}
             title={option.disabled ? 'Arrives in a later build' : option.hint}
             onClick={() => onChange(option.value)}
-            className={`whitespace-nowrap rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-              size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-sm'
+            className={`whitespace-nowrap font-mono uppercase tracking-wider transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+              size === 'sm' ? 'px-2 py-1 text-[10px]' : 'px-2.5 py-1.5 text-[11px]'
             } ${
               selected
-                ? 'bg-accent text-canvas'
-                : 'text-muted hover:bg-raised hover:text-ink'
+                ? 'bg-white text-black font-semibold'
+                : 'text-muted hover:bg-white/10 hover:text-ink'
             }`}
           >
             {option.label}
@@ -105,15 +103,16 @@ export function Toggle({ checked, onChange, label }: ToggleProps) {
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className="inline-flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-raised"
+      className={`inline-flex items-center gap-2 border px-2.5 py-1 font-mono text-[10px] tracking-wider uppercase transition-colors ${
+        checked
+          ? 'border-solar/60 bg-solar/15 text-solar'
+          : 'border-white/15 bg-black/70 text-muted hover:border-white/30 hover:text-ink'
+      }`}
     >
       <span
-        className={`relative inline-block h-4 w-7 shrink-0 rounded-full transition-colors ${checked ? 'bg-accent' : 'bg-line-strong'}`}
-      >
-        <span
-          className={`absolute top-0.5 left-0 h-3 w-3 rounded-full bg-ink transition-transform duration-150 ${checked ? 'translate-x-3.5' : 'translate-x-0.5'}`}
-        />
-      </span>
+        className={`inline-block h-1.5 w-1.5 rounded-full ${checked ? 'bg-solar shadow-[0_0_8px_#f59e0b]' : 'bg-white/30'}`}
+        aria-hidden="true"
+      />
       {label}
     </button>
   );

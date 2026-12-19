@@ -7,21 +7,21 @@ interface Props {
   rightLabel?: string;
   /** x-axis caption: "Year" for time series, "Row number" for uploaded files without a time column. */
   xLabel?: string;
+  /** Tighter 3-tick axes for the 132px Observatory dock preview. */
+  compact?: boolean;
 }
 
-const TICK_FONT = 11;
+const TICK_FONT = 10.5;
 
 /**
- * Grid, ticks and axis labels. Memoized: it only re-renders when the scales change.
- * Gridlines sit at stroke-opacity 0.12 so they guide the eye without cluttering the chart.
+ * Hairline grid, monospace ticks and axis labels. Memoized: only re-renders when scales change.
  */
-export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel = 'Year' }: Props) {
+export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel = 'Year', compact = false }: Props) {
   const { plot, x, yLeft, yRight, height } = scales;
-  const xTicks = x.ticks(Math.max(3, Math.floor(plot.w / 110)));
-  const yTicks = yLeft.ticks(5);
+  const xTicks = x.ticks(compact ? Math.max(3, Math.floor(plot.w / 140)) : Math.max(3, Math.floor(plot.w / 110)));
+  const yTicks = yLeft.ticks(compact ? 3 : 5);
   const bottom = plot.y + plot.h;
-  const formatY = yLeft.tickFormat(5, undefined);
-  // Years must read "1950", not "1,950": bypass the thousands separator d3 adds by default.
+  const formatY = yLeft.tickFormat(compact ? 3 : 5, undefined);
   const formatX = (tick: number) => String(tick);
 
   return (
@@ -33,16 +33,17 @@ export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel =
             x2={plot.x + plot.w}
             y1={yLeft(tick)}
             y2={yLeft(tick)}
-            stroke="#f1f5f9"
-            strokeOpacity={0.12}
+            stroke="#ffffff"
+            strokeOpacity={compact ? 0.06 : 0.08}
           />
           <text
-            x={plot.x - 8}
+            x={plot.x - 6}
             y={yLeft(tick)}
             textAnchor="end"
             dominantBaseline="middle"
-            fontSize={TICK_FONT}
-            className="fill-muted"
+            fontSize={compact ? 9.5 : TICK_FONT}
+            fill="#64748b"
+            className="font-mono"
           >
             {formatY(tick)}
           </text>
@@ -53,42 +54,47 @@ export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel =
         <text
           key={`x-${tick}`}
           x={x(tick)}
-          y={bottom + 18}
+          y={bottom + (compact ? 14 : 18)}
           textAnchor="middle"
-          fontSize={TICK_FONT}
-          className="fill-muted"
+          fontSize={compact ? 9.5 : TICK_FONT}
+          fill="#64748b"
+          className="font-mono"
         >
           {formatX(tick)}
         </text>
       ))}
 
-      {/* Axis lines */}
-      <line x1={plot.x} x2={plot.x + plot.w} y1={bottom} y2={bottom} stroke="#2b3f5e" />
-      <line x1={plot.x} x2={plot.x} y1={plot.y - 6} y2={bottom} stroke="#2b3f5e" />
+      {/* Hairline axis lines */}
+      <line x1={plot.x} x2={plot.x + plot.w} y1={bottom} y2={bottom} stroke="rgba(255,255,255,0.18)" />
+      <line x1={plot.x} x2={plot.x} y1={plot.y - (compact ? 0 : 6)} y2={bottom} stroke="rgba(255,255,255,0.18)" />
 
-      <text x={plot.x} y={plot.y - 32} fontSize={TICK_FONT} className="fill-muted">
-        {leftLabel}
-      </text>
-      <text x={plot.x + plot.w} y={height - 4} textAnchor="end" fontSize={TICK_FONT} className="fill-muted">
-        {xLabel}
-      </text>
+      {!compact && (
+        <>
+          <text x={plot.x} y={plot.y - 32} fontSize={10} fill="#94a3b8" className="font-mono uppercase tracking-wider">
+            {leftLabel}
+          </text>
+          <text x={plot.x + plot.w} y={height - 4} textAnchor="end" fontSize={10} fill="#64748b" className="font-mono uppercase tracking-wider">
+            {xLabel}
+          </text>
+        </>
+      )}
 
       {yRight &&
-        yRight.ticks(5).map((tick) => (
+        yRight.ticks(compact ? 3 : 5).map((tick) => (
           <text
             key={`yr-${tick}`}
-            x={plot.x + plot.w + 8}
+            x={plot.x + plot.w + 6}
             y={yRight(tick)}
             textAnchor="start"
             dominantBaseline="middle"
-            fontSize={TICK_FONT}
-            className="fill-solar"
+            fontSize={compact ? 9.5 : TICK_FONT}
+            className="fill-solar font-mono"
           >
-            {yRight.tickFormat(5, undefined)(tick)}
+            {yRight.tickFormat(compact ? 3 : 5, undefined)(tick)}
           </text>
         ))}
-      {yRight && rightLabel && (
-        <text x={plot.x + plot.w} y={plot.y - 32} textAnchor="end" fontSize={TICK_FONT} className="fill-solar">
+      {!compact && yRight && rightLabel && (
+        <text x={plot.x + plot.w} y={plot.y - 32} textAnchor="end" fontSize={10} className="fill-solar font-mono uppercase tracking-wider">
           {rightLabel}
         </text>
       )}

@@ -201,3 +201,32 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 ### Verified
 - `npx tsc --noEmit` → clean. `npx vitest run --reporter=dot` → **74 passed / 74**.
 
+---
+
+## Phase 4 — Grounded `/api/explain`, fallback engine, and Intelligence Panel
+
+**Commit:** `feat(ai): add grounded /api/explain, fallback engine, and IntelligencePanel`
+
+### Built
+- `shared/explainPayload.ts`: `buildExplainerPayload` (rounded `StatsSummary`, visible `[from, to]`,
+  visible pin metadata, optional `SketchResult`, capped `question <= 200` chars, zero raw `DataPoint[]`),
+  allowlist `sanitizeExplainRequest`, `collectAllowedNumbers`, and deterministic fallback templates.
+- `server/explainCore.ts`: `POST` handler with 12 s `AbortController` timeout, prompt-only JSON parsing
+  (fences stripped), `reasoning_effort` restricted to `generativelanguage.googleapis.com` with one-shot
+  HTTP 400 retry & module-level disable, Grounding Guard v2 (`sentencePassesGrounding`, single-bullet
+  repair / full fallback), non-POST 405 and > 64 KB 413 hardening.
+- `api/explain.ts`: thin Vercel Node wrapper (sole file in `api/`).
+- `vite.config.ts`: dev-server middleware mounting `/api/explain` via `loadEnv(mode, process.cwd(), '')`
+  without mutating `process.env` or exposing secrets to the client bundle.
+- `src/api/fallbackExplainer.ts`, `src/api/explainClient.ts` (15 s timeout + FNV-1a payload-hash cache),
+  `src/hooks/useExplainer.ts` (optimistic zero-lag UX with `"AI enhancing…"` → `AI · Gemini` / `Offline template`).
+- `src/components/IntelligencePanel.tsx` + `src/components/panel/{KpiTiles,AiExplainer,AskThisChart,CorrelationCard,SourceDrawer}.tsx`,
+  wired into `src/App.tsx` using spoiler-masked visible data.
+- `src/test/explainCore.test.ts` + `src/test/api-bundle.test.ts` (`esbuild` Node bundle verification).
+
+### Verified
+- `npx tsc --noEmit` → clean.
+- `npx vitest run --reporter=dot` → **82 passed / 82** (8 test files, including `esbuild` `api/explain.ts` bundle test).
+- `npm run build` → OK (first-screen bundle 342.46 kB / 111.80 kB gzip; lazy asteroid chunk 306.79 kB / 96.37 kB gzip).
+
+

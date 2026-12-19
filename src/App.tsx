@@ -4,6 +4,7 @@ import type { ExplainTier, ScienceDataset } from '../shared/types';
 import { ChartCanvas } from './components/chart/ChartCanvas';
 import { ScoreCard } from './components/chart/ScoreCard';
 import { ControlStrip } from './components/ControlStrip';
+import { IntelligencePanel } from './components/IntelligencePanel';
 import { Badge } from './components/ui/primitives';
 import {
   buildCityDataset,
@@ -107,90 +108,34 @@ function ModeSwitch({ mode, onChange }: ModeSwitchProps) {
   );
 }
 
-/** Structural placeholder replaced by the full IntelligencePanel in Phase 4. */
-function PanelPlaceholder({ slots }: { slots: string[] }) {
-  return (
-    <aside
-      aria-label="Intelligence panel"
-      className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4"
-    >
-      <div className="flex items-center justify-between">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Intelligence panel</h2>
-        <Badge tone="accent">Phase 4</Badge>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        {['Change since birth year', 'Rate per decade', 'Peak year', 'Trend confidence'].map((label) => (
-          <div key={label} className="rounded-xl border border-dashed border-line px-3 py-3">
-            <p className="text-[11px] leading-4 text-muted">{label}</p>
-            <p className="mt-1 text-lg font-semibold text-muted/40">—</p>
-          </div>
-        ))}
-      </div>
-      {slots.map((slot) => (
-        <div key={slot} className="rounded-xl border border-dashed border-line p-3 text-xs text-muted">
-          {slot}
-        </div>
-      ))}
-    </aside>
-  );
-}
-
 interface ChartCardProps {
   dataset: ScienceDataset;
+  visibleDataset: ScienceDataset;
+  visiblePins: ReturnType<typeof resolvePins>;
+  stats: ReturnType<typeof summarizeSeries>;
   birthYear: BirthYearState;
   tier: ExplainTier;
   mode: ChartMode;
+  masked: boolean;
+  sketch: ReturnType<typeof useSketch>;
   onModeChange: (mode: ChartMode) => void;
 }
 
-function ChartCard({ dataset, birthYear, tier, mode, onModeChange }: ChartCardProps) {
+function ChartCard({
+  dataset,
+  visibleDataset,
+  visiblePins,
+  stats,
+  birthYear,
+  tier,
+  mode,
+  masked,
+  sketch,
+  onModeChange,
+}: ChartCardProps) {
   const active = getSeries(dataset, dataset.activeSeriesId) ?? dataset.series[0];
-
-  // A per-event distance is not a trend, so asteroids are summarised through their per-year count.
-  const perYear = getSeries(dataset, 'approachesPerYear');
-  const summarised = active.meta.kind === 'bubble' && perYear ? perYear : active;
-
-  const isLineSeries = active.meta.kind === 'line';
-  const isDrawActive = mode === 'draw' && isLineSeries;
-  const sketchSeries = isDrawActive ? active : undefined;
-
-  const sketch = useSketch({
-    dataset,
-    activeSeries: sketchSeries,
-    active: isDrawActive,
-  });
-
-  // CRITICAL spoiler masking: until revealed, slice dataset to x <= revealCutoff for stats, pins, captions, and AI.
-  const visibleDataset = useMemo(
-    () => maskDatasetForReveal(dataset, isDrawActive && !sketch.revealed ? dataset.revealCutoff : null),
-    [dataset, isDrawActive, sketch.revealed],
-  );
-
-  const visibleSummarised =
-    getSeries(visibleDataset, summarised.meta.id) ?? visibleDataset.series[0];
-
-  const stats = useMemo(
-    () =>
-      summarizeSeries(visibleSummarised.points, {
-        seriesId: visibleSummarised.meta.id,
-        unit: visibleSummarised.meta.unit,
-        birthYear: birthYear.year,
-        correlations:
-          visibleDataset.kind === 'earth-sun'
-            ? visibleDataset.series
-                .filter((series) => series.meta.id !== visibleSummarised.meta.id)
-                .map((series) =>
-                  correlationInfo(
-                    visibleSummarised.points,
-                    series.meta.id,
-                    series.meta.label,
-                    series.points,
-                  ),
-                )
-            : [],
-      }),
-    [visibleSummarised, visibleDataset.kind, visibleDataset.series, birthYear.year],
-  );
+  const visibleSummarised = getSeries(visibleDataset, visibleDataset.activeSeriesId) ?? visibleDataset.series[0];
+  const isDrawActive = mode === 'draw' && active.meta.kind === 'line';
 
   const caption = chartCaption({
     stats,
@@ -202,14 +147,8 @@ function ChartCard({ dataset, birthYear, tier, mode, onModeChange }: ChartCardPr
     tier,
   });
 
-  const hasPins =
-    resolvePins(visibleDataset).filter(
-      (entry) =>
-        entry.pin.seriesId === visibleDataset.activeSeriesId ||
-        entry.pin.seriesId === visibleDataset.overlaySeriesId,
-    ).length > 0;
-
-  const birthYearHidden = isDrawActive && !sketch.revealed && birthYear.year !== null && birthYear.year > dataset.revealCutoff;
+  const hasPins = visiblePins.length > 0;
+  const birthYearHidden = masked && birthYear.year !== null && birthYear.year > dataset.revealCutoff;
 
   const notice = birthYear.error
     ? { tone: 'error' as const, text: birthYear.error }
@@ -373,6 +312,99 @@ function PendingCard({ failed, onRetry }: { failed: boolean; onRetry: () => void
   );
 }
 
+interface ExplorerWorkspaceProps {
+  dataset: ScienceDataset;
+  birthYear: BirthYearState;
+  tier: ExplainTier;
+  mode: ChartMode;
+  onModeChange: (mode: ChartMode) => void;
+}
+
+function ExplorerWorkspace({ dataset, birthYear, tier, mode, onModeChange }: ExplorerWorkspaceProps) {
+  const active = getSeries(dataset, dataset.activeSeriesId) ?? dataset.series[0];
+  const perYear = getSeries(dataset, 'approachesPerYear');
+  const summarised = active.meta.kind === 'bubble' && perYear ? perYear : active;
+
+  const isDrawActive = mode === 'draw' && active.meta.kind === 'line';
+  const sketch = useSketch({
+    dataset,
+    activeSeries: isDrawActive ? active : undefined,
+    active: isDrawActive,
+  });
+
+  const masked = isDrawActive && !sketch.revealed;
+
+  // CRITICAL spoiler masking: until revealed, slice dataset to x <= revealCutoff for KPIs, pins, captions, and /api/explain.
+  const visibleDataset = useMemo(
+    () => maskDatasetForReveal(dataset, masked ? dataset.revealCutoff : null),
+    [dataset, masked],
+  );
+
+  const visibleSummarised = getSeries(visibleDataset, summarised.meta.id) ?? visibleDataset.series[0];
+
+  const stats = useMemo(
+    () =>
+      summarizeSeries(visibleSummarised.points, {
+        seriesId: visibleSummarised.meta.id,
+        unit: visibleSummarised.meta.unit,
+        birthYear: birthYear.year,
+        correlations:
+          visibleDataset.kind === 'earth-sun'
+            ? visibleDataset.series
+                .filter((series) => series.meta.id !== visibleSummarised.meta.id)
+                .map((series) =>
+                  correlationInfo(
+                    visibleSummarised.points,
+                    series.meta.id,
+                    series.meta.label,
+                    series.points,
+                  ),
+                )
+            : [],
+      }),
+    [visibleSummarised, visibleDataset.kind, visibleDataset.series, birthYear.year],
+  );
+
+  const visiblePins = useMemo(
+    () =>
+      resolvePins(visibleDataset).filter(
+        (entry) =>
+          entry.pin.seriesId === visibleDataset.activeSeriesId ||
+          entry.pin.seriesId === visibleDataset.overlaySeriesId,
+      ),
+    [visibleDataset],
+  );
+
+  return (
+    <div className="grid flex-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="flex min-w-0 flex-col gap-3">
+        <ChartCard
+          dataset={dataset}
+          visibleDataset={visibleDataset}
+          visiblePins={visiblePins}
+          stats={stats}
+          birthYear={birthYear}
+          tier={tier}
+          mode={mode}
+          masked={masked}
+          sketch={sketch}
+          onModeChange={onModeChange}
+        />
+      </div>
+
+      <IntelligencePanel
+        visibleDataset={visibleDataset}
+        stats={stats}
+        visiblePins={visiblePins}
+        tier={tier}
+        birthYear={birthYear.year}
+        masked={masked}
+        sketchResult={isDrawActive && sketch.revealed ? sketch.result : null}
+      />
+    </div>
+  );
+}
+
 export function App() {
   const [datasetId, setDatasetId] = useState<CuratedId>('city');
   const [earthSeries, setEarthSeries] = useState<EarthSeriesId>('temp');
@@ -429,25 +461,17 @@ export function App() {
         onTier={setTier}
       />
 
-      <div className="grid flex-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="flex min-w-0 flex-col gap-3">
-          {dataset ? (
-            <ChartCard
-              dataset={dataset}
-              birthYear={birthYear}
-              tier={tier}
-              mode={mode}
-              onModeChange={setMode}
-            />
-          ) : (
-            <PendingCard failed={asteroidsFailed} onRetry={loadAsteroids} />
-          )}
-        </div>
-
-        <PanelPlaceholder
-          slots={['AI plain-words explainer', 'Ask this chart', 'Correlation vs. causation', 'Sources and jargon']}
+      {dataset ? (
+        <ExplorerWorkspace
+          dataset={dataset}
+          birthYear={birthYear}
+          tier={tier}
+          mode={mode}
+          onModeChange={setMode}
         />
-      </div>
+      ) : (
+        <PendingCard failed={asteroidsFailed} onRetry={loadAsteroids} />
+      )}
     </main>
   );
 }

@@ -216,4 +216,6 @@ export interface ExplainResponse {
   answer?: string;
   /** Jargon kind only: original header → plain-English label. */
   labels?: Record<string, string>;
+  /** Indicates whether the response came from the live LLM or the deterministic template. */
+  source?: 'ai' | 'fallback';
 }

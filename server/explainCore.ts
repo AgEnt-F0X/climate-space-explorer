@@ -1,0 +1,353 @@
+/**
+ * Serverless core for `/api/explain`.
+ * Lives in `server/` (NOT `api/`) with static relative imports only so Vercel's Node bundler
+ * and `esbuild` bundle `api/explain.ts` cleanly without path aliases.
+ */
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ExplainRequest, ExplainResponse } from '../shared/types';
+import {
+  MAX_BODY_BYTES,
+  buildDeterministicFallback,
+  collectAllowedNumbers,
+  sanitizeExplainRequest,
+} from '../shared/explainPayload';
+
+const UPSTREAM_TIMEOUT_MS = 12_000;
+const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
+const DEFAULT_MODEL = 'gemini-2.5-flash';
+
+/** Module-level flag: if upstream rejects `reasoning_effort` with HTTP 400, disable it for subsequent calls. */
+let reasoningEffortDisabled = false;
+
+export function resetReasoningEffortState(): void {
+  reasoningEffortDisabled = false;
+}
+
+export interface ExplainServerOptions {
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+  reasoningEffort?: string;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * Pre-written numeric grounding check (per sentence).
+ * Rejects invented metrics (e.g. `4.7 °C`, `87%`) and any hidden-zone years outside `windowRange`,
+ * while keeping rounded payload numbers, visible years, pin years, and small plain counts (e.g. `Grades 7–12`).
+ */
+export function sentencePassesGrounding(
+  sentence: string,
+  allowedNumbers: number[],
+  windowRange: [number, number],
+  pinYears: number[],
+): boolean {
+  const normalized = sentence.replace(/−/g, '-');
+  const matches = normalized.matchAll(/-?\d+(?:\.\d+)?/g);
+  for (const m of matches) {
+    const val = Number(m[0]);
+    if (!Number.isFinite(val)) continue;
+    // Allow small plain integers (e.g. "Grades 7–12", "3 reasons") unless attached to a metric unit
+    const after = normalized.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 8);
+    const hasMetricUnit = /^\s*(°C|ppm|%|LD|km|r\b|R²|z\b)/i.test(after);
+
+    const inPayload = allowedNumbers.some(
+      (n) => Math.abs(n - val) <= Math.max(0.05, Math.abs(n) * 0.005),
+    );
+    const isVisibleYear = Number.isInteger(val) && val >= windowRange[0] && val <= windowRange[1];
+    const isPinYear = Number.isInteger(val) && pinYears.includes(val);
+    const isSmallCount = !hasMetricUnit && Number.isInteger(val) && val >= 0 && val <= 20;
+
+    if (!inPayload && !isVisibleYear && !isPinYear && !isSmallCount) {
+      return false; // Catches invented metrics (e.g. 4.7 °C, 87%) AND hidden-zone years pre-reveal
+    }
+  }
+  return true;
+}
+
+/** Tolerant JSON extractor: strips optional markdown fences and parses the outermost JSON object. */
+export function extractJsonObject(raw: string): Record<string, unknown> | null {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(cleaned.slice(start, end + 1));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildSystemPrompt(req: ExplainRequest): string {
+  const tierGuide =
+    req.tier === 'explorer'
+      ? 'Audience: Explorer (Grades 4–6). Use warm, everyday words and short sentences.'
+      : req.tier === 'scientist'
+        ? 'Audience: Scientist. Use precise statistical phrasing (OLS slope, R², SD, Pearson r) grounded strictly in the provided stats.'
+        : 'Audience: Student (Grades 7–12). Explain cause and effect clearly with crisp numbers.';
+
+  const phaseRule =
+    req.dataset.phase === 'draw-hidden'
+      ? `CRITICAL SPOILER RULE: The years after ${req.dataset.to} are hidden for a game. NEVER mention any year, value, or event after ${req.dataset.to}.`
+      : `Visible window: ${req.dataset.from}–${req.dataset.to}.`;
+
+  const qaRule =
+    req.kind === 'qa'
+      ? 'For questions: if the question is off-topic or asks about anything outside this dataset or visible years, set answer to "This dataset doesn\'t cover that.".'
+      : '';
+
+  return [
+    'You are a concise science data explainer for Climate × Space Data Explorer.',
+    tierGuide,
+    phaseRule,
+    'STRICT GROUNDING: Only cite numbers and years that appear verbatim in the provided JSON payload. Never invent numbers, percentages, or outside years.',
+    'Respond with ONLY a valid JSON object (no markdown fences, no commentary) matching: {"headline": string, "bullets": string[] (2-3 concise bullets), "takeaway": string, "answer"?: string}.',
+    qaRule,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function isGoogleHost(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).host === 'generativelanguage.googleapis.com';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Calls the upstream OpenAI-compatible chat completions endpoint, attaches `reasoning_effort`
+ * only for `generativelanguage.googleapis.com`, and retries once without it on HTTP 400.
+ */
+export async function callUpstreamLlm(
+  req: ExplainRequest,
+  options: { apiKey: string; baseUrl: string; model: string; reasoningEffort: string; fetchImpl: typeof fetch },
+): Promise<string | null> {
+  const endpoint = `${options.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+  const useReasoning = isGoogleHost(options.baseUrl) && !reasoningEffortDisabled;
+
+  const makeBody = (includeReasoning: boolean) =>
+    JSON.stringify({
+      model: options.model,
+      temperature: 0.2,
+      ...(includeReasoning ? { reasoning_effort: options.reasoningEffort } : {}),
+      messages: [
+        { role: 'system', content: buildSystemPrompt(req) },
+        { role: 'user', content: JSON.stringify(req) },
+      ],
+    });
+
+  const send = async (includeReasoning: boolean) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+    try {
+      return await options.fetchImpl(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${options.apiKey}`,
+        },
+        body: makeBody(includeReasoning),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let res = await send(useReasoning);
+
+  if (res.status === 400 && useReasoning) {
+    reasoningEffortDisabled = true;
+    res = await send(false);
+  }
+
+  if (!res.ok) return null;
+
+  const data: unknown = await res.json().catch(() => null);
+  const content =
+    data &&
+    typeof data === 'object' &&
+    'choices' in data &&
+    Array.isArray((data as { choices?: unknown[] }).choices) &&
+    (data as { choices: { message?: { content?: unknown } }[] }).choices[0]?.message?.content;
+
+  return typeof content === 'string' ? content : null;
+}
+
+/**
+ * Applies Grounding Guard v2:
+ * - If a single bullet fails, replace just that bullet with the matching template bullet.
+ * - If headline fails, JSON is malformed, or > 1 bullet fails, fall back to the deterministic template.
+ */
+export function verifyAndGroundResponse(rawText: string | null, req: ExplainRequest): ExplainResponse {
+  const fallback = buildDeterministicFallback(req);
+  if (!rawText) return fallback;
+
+  const parsed = extractJsonObject(rawText);
+  if (!parsed) return fallback;
+
+  const headline = typeof parsed.headline === 'string' ? parsed.headline.trim() : '';
+  const bullets = Array.isArray(parsed.bullets)
+    ? parsed.bullets.filter((b): b is string => typeof b === 'string' && b.trim().length > 0).map((b) => b.trim())
+    : [];
+  const takeaway = typeof parsed.takeaway === 'string' ? parsed.takeaway.trim() : '';
+  const answer = typeof parsed.answer === 'string' ? parsed.answer.trim() : undefined;
+
+  if (!headline || bullets.length === 0) return fallback;
+
+  const allowedNumbers = collectAllowedNumbers(req);
+  const windowRange: [number, number] = [req.dataset.from, req.dataset.to];
+  const pinYears = (req.pins ?? []).map((p) => Math.round(p.x));
+
+  const headlineOk = sentencePassesGrounding(headline, allowedNumbers, windowRange, pinYears);
+  if (!headlineOk) return fallback;
+
+  let failedBullets = 0;
+  const groundedBullets = bullets.map((bullet, i) => {
+    if (sentencePassesGrounding(bullet, allowedNumbers, windowRange, pinYears)) {
+      return bullet;
+    }
+    failedBullets += 1;
+    return fallback.bullets[i % fallback.bullets.length];
+  });
+
+  if (failedBullets > 1) return fallback;
+
+  const groundedTakeaway =
+    takeaway && sentencePassesGrounding(takeaway, allowedNumbers, windowRange, pinYears)
+      ? takeaway
+      : fallback.takeaway;
+
+  const groundedAnswer =
+    req.kind === 'qa'
+      ? answer && sentencePassesGrounding(answer, allowedNumbers, windowRange, pinYears)
+        ? answer
+        : fallback.answer
+      : undefined;
+
+  return {
+    headline,
+    bullets: groundedBullets,
+    takeaway: groundedTakeaway,
+    ...(groundedAnswer ? { answer: groundedAnswer } : {}),
+    source: 'ai',
+  };
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  const payload = JSON.stringify(body);
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(payload);
+}
+
+async function readBodyWithLimit(req: BodyCarrierRequest, maxBytes: number): Promise<string | null> {
+  const headerLen = req.headers['content-length'];
+  if (headerLen !== undefined) {
+    const declared = Number(Array.isArray(headerLen) ? headerLen[0] : headerLen);
+    if (Number.isFinite(declared) && declared > maxBytes) return null;
+  }
+
+  if (typeof req.body === 'string') {
+    if (Buffer.byteLength(req.body, 'utf8') > maxBytes) return null;
+    return req.body;
+  }
+  if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+    const serialized = JSON.stringify(req.body);
+    if (Buffer.byteLength(serialized, 'utf8') > maxBytes) return null;
+    return serialized;
+  }
+
+  const chunks: Buffer[] = [];
+  let total = 0;
+
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
+    total += buf.length;
+    if (total > maxBytes) return null;
+    chunks.push(buf);
+  }
+
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+export interface BodyCarrierRequest extends IncomingMessage {
+  body?: unknown;
+}
+
+/**
+ * Framework-agnostic Node/Vercel/Connect handler for `/api/explain`.
+ */
+export async function handleExplainCore(
+  req: BodyCarrierRequest,
+  res: ServerResponse,
+  options: ExplainServerOptions = {},
+): Promise<void> {
+  if (req.method && req.method.toUpperCase() !== 'POST') {
+    sendJson(res, 405, { error: 'Method not allowed' });
+    return;
+  }
+
+  let rawText: string | null;
+  try {
+    rawText = await readBodyWithLimit(req, MAX_BODY_BYTES);
+  } catch {
+    sendJson(res, 400, { error: 'Failed to read request body' });
+    return;
+  }
+
+  if (rawText === null) {
+    sendJson(res, 413, { error: 'Request body exceeds 64 KB limit' });
+    return;
+  }
+
+  let parsedBody: unknown;
+  try {
+    parsedBody = JSON.parse(rawText);
+  } catch {
+    sendJson(res, 400, { error: 'Invalid JSON body' });
+    return;
+  }
+
+  const sanitized = sanitizeExplainRequest(parsedBody);
+  if (!sanitized) {
+    sendJson(res, 400, { error: 'Invalid explain payload' });
+    return;
+  }
+
+  const apiKey = (options.apiKey ?? process.env.LLM_API_KEY ?? '').trim();
+  if (!apiKey) {
+    sendJson(res, 200, buildDeterministicFallback(sanitized));
+    return;
+  }
+
+  const baseUrl = (options.baseUrl ?? process.env.LLM_BASE_URL ?? DEFAULT_BASE_URL).trim() || DEFAULT_BASE_URL;
+  const model = (options.model ?? process.env.LLM_MODEL ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+  const reasoningEffort = (options.reasoningEffort ?? process.env.LLM_REASONING_EFFORT ?? 'minimal').trim() || 'minimal';
+  const fetchImpl = options.fetchImpl ?? fetch;
+
+  try {
+    const llmText = await callUpstreamLlm(sanitized, {
+      apiKey,
+      baseUrl,
+      model,
+      reasoningEffort,
+      fetchImpl,
+    });
+    sendJson(res, 200, verifyAndGroundResponse(llmText, sanitized));
+  } catch {
+    sendJson(res, 200, buildDeterministicFallback(sanitized));
+  }
+}

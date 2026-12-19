@@ -1,0 +1,76 @@
+import { memo, useId } from 'react';
+import type { Series } from '../../../shared/types';
+import { areaPath, linePath, type Scales } from '../../utils/chartMath';
+
+interface Props {
+  series: Series;
+  /** Dual-layer series drawn on the right axis. */
+  overlaySeries?: Series;
+  scales: Scales;
+}
+
+/**
+ * The main line (2.25 px) with a soft area beneath it, plus the optional overlay line.
+ * Memoized: pointer movement never re-renders these paths.
+ */
+export const LineChart = memo(function LineChart({ series, overlaySeries, scales }: Props) {
+  const gradientId = `${useId().replace(/:/g, '')}-area`;
+  const clipId = `${useId().replace(/:/g, '')}-clip`;
+  const { plot, x, yLeft, yRight } = scales;
+
+  const line = linePath(series.points, x, yLeft);
+  const area = areaPath(series.points, x, yLeft, plot.y + plot.h);
+  const overlayLine =
+    overlaySeries && yRight ? linePath(overlaySeries.points, x, yRight) : '';
+  const last = series.points[series.points.length - 1];
+
+  return (
+    <g clipPath={`url(#${clipId})`}>
+      <defs>
+        <clipPath id={clipId}>
+          <rect x={plot.x} y={plot.y - 6} width={plot.w} height={plot.h + 6} />
+        </clipPath>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={series.meta.color} stopOpacity={0.26} />
+          <stop offset="100%" stopColor={series.meta.color} stopOpacity={0} />
+        </linearGradient>
+      </defs>
+
+      {area && <path d={area} fill={`url(#${gradientId})`} />}
+
+      {overlayLine && overlaySeries && (
+        <path
+          d={overlayLine}
+          fill="none"
+          stroke={overlaySeries.meta.color}
+          strokeOpacity={0.85}
+          strokeWidth={1.75}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      )}
+
+      {line && (
+        <path
+          d={line}
+          fill="none"
+          stroke={series.meta.color}
+          strokeWidth={2.25}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      )}
+
+      {last && (
+        <circle
+          cx={x(last.x)}
+          cy={yLeft(last.y)}
+          r={3.5}
+          fill={series.meta.color}
+          stroke="#060b14"
+          strokeWidth={2}
+        />
+      )}
+    </g>
+  );
+});

@@ -242,7 +242,8 @@ async function buildAsteroids(distMax: string): Promise<AsteroidSnapshot> {
     const name = (row[iName] ?? '').trim();
     events.push([
       snapDecimalYear(when.x, when.day),
-      Number((distAu * AU_TO_LD).toFixed(2)),
+      // Centre-to-centre, like the Moon's distance. Three decimals: the closest passes are ~0.02 LD.
+      Number((distAu * AU_TO_LD).toFixed(3)),
       km === null ? null : Number((km * 1000).toPrecision(3)),
       estimated ? 1 : 0,
       name,

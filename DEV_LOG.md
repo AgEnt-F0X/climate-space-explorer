@@ -65,7 +65,7 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 | `gistemp.json` | 146 | 1880–2025 | 2.2 KB | J-D annual mean; 1951–1980 baseline mean ≈ 0 |
 | `co2-mauna-loa.json` | 67 | 1959–2025 | 1.2 KB | rose every single year (asserted in tests) |
 | `sunspots-silso.json` | 277 | 1749–2025 | 3.6 KB | maxima in 1957, 1989, 2014 as expected |
-| `asteroids-cad.json` | 7,727 events | 1900–2025 | 292 KB | ≤ 5 LD; 7,680 diameters estimated from H, 1 unknown |
+| `asteroids-cad.json` | 7,727 events | 1900–2025 | 299.5 KB | ≤ 5 LD; 7,680 diameters estimated from H, 1 unknown (distances gained a third decimal in Phase 2) |
 | `mumbai-era5.json` | 76 | 1950–2025 | 1.4 KB | 24.98 °C (1950) → 27.16 °C (2025); warmest 2023 |
 
 - Anchor values asserted in tests: GISS 1992 = 0.22, 2016 = 1.01, 2024 = 1.28; CO₂ 1959 = 315.98;
@@ -99,3 +99,77 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - The GISS source link in the UI will point at `data.giss.nasa.gov`; it is unreachable from the build machine
   but works on normal networks.
 - Consider lazy-loading the 292 KB asteroid snapshot in Phase 2 so it stays out of the first-screen bundle.
+
+---
+
+## Phase 2 — Interactive Explore chart (d3-scale + custom SVG)
+
+**Commit:** `feat(chart): implement d3-scale SVG Explore chart, dual axis, bubbles, and anomaly pins`
+
+### Built
+- `src/utils/chartMath.ts`: `buildScales` (d3 `scaleLinear` for x / left / right axes, `scaleSqrt` for bubble
+  radii clamped to 4–22 px so area ∝ diameter), path builders, nearest-point lookup and number formatting.
+  Returns `null` below 60 px so no path is ever built from a 0×0 first measurement.
+- `src/hooks/useElementSize.ts` (ResizeObserver) and `useScales.ts` (memoized scales).
+- `src/components/chart/`:
+  - `ChartCanvas` — measures its container and orders the layers: static data → hover surface → pins.
+  - `TooltipOverlay` — owns the hover state and all pointer listeners, on a single transparent `<rect>`.
+    The data layers are `React.memo` components passed in as children, so moving the mouse or a finger never
+    re-renders them.
+  - `Axes` (gridlines at stroke-opacity 0.12, plain-English unit labels), `LineChart` (2.25 px stroke, soft
+  area gradient, amber sunspot overlay on its own right axis), `BubbleChart` (7,727 circles; passes closer
+  than the Moon highlighted; dashed 1 LD reference line), `BirthYearMarker` ("Born 2009" pill),
+  `PinLayer` (clickable pins + two-line event card with a source link), `Tooltip`.
+- `src/datasets/registry.ts` — the three curated datasets built from the bundled snapshots, with every pin
+  resolved to its position and numbers taken from the data at load time.
+- `src/data/curated.ts` — 8 event pins, 6 sources, glossary. Pin sources verified live before writing:
+  USGS Fact Sheet 113-97 (Pinatubo), NASA's 2024 temperature release, NASA Science (solar storms),
+  NASA CNEOS (Duende, 15 Feb 2013), NOAA GML, SILSO, CNEOS close approaches.
+- `src/utils/captions.ts` — tier-aware one-line caption, birth-year parsing and out-of-range notes.
+- `src/components/ControlStrip.tsx`, `ui/primitives.tsx`, and the `src/App.tsx` shell: dataset pills, city,
+  Temperature/CO₂ switch, sunspot overlay toggle, birth year, 3-tier switch. "Draw It First" and the
+  Intelligence panel are clean structural placeholders for Batch 2.
+- The asteroid snapshot now loads as its own chunk after first paint.
+- Tests: `chartMath` (12), `registry` + captions (16).
+
+### Verified
+- `npm run typecheck` → clean. `npm run test` → **70 passed / 70**. `npm run build` → OK: first-screen bundle
+  300.57 kB (99 kB gzip), asteroid chunk 306.79 kB (96 kB gzip).
+- Browser at 1366×768: control strip 42 px tall (83 px with the Earth × Sun controls), chart card starts at
+  106 px, the **Draw It First button sits at 122–166 px — above the fold**, page height 768 px (no scroll).
+- Interactions: dual-series hover tooltip; all four Earth × Sun pins open a card with a working source link;
+  CO₂ switch; each tier rewrites the caption (Explorer / Student / Scientist); birth years `1800`, `2035`,
+  `2009.5` give inline messages and `1950` on CO₂ explains "this series starts in 1959"; overlay toggle removes
+  the right axis; asteroid bubble tooltip shows date, LD, km and "est. from H".
+- Phone width 390×844: stacked layout, no horizontal overflow, chart 326 px wide.
+- Production build served with `vite preview`: lazy asteroid chunk loads (7,727 bubbles), event card opens,
+  Earth × Sun dual axis renders, zero runtime errors captured.
+- NASA's own visualization listing (2025 = +1.19, 2024 = +1.28, 2023 = +1.17 °C) independently matches the
+  vendored GISS values.
+
+### Edge cases caught
+- **Pins on the overlay series sat on the top edge**: they were positioned with the left-axis scale. Overlay
+  pins now use the right-axis scale.
+- **The event card existed in the DOM but never appeared**: it was rendered inside `<svg>`, where HTML is not
+  displayed. It is now portaled into the chart container.
+- **A leftover tooltip widened the phone page to 612 px**: resizing the viewport moves the data out from under
+  the pointer and no `pointerleave` fires. Hover is now cleared on resize and on taps outside the chart, and the
+  tooltip is clamped inside the chart.
+- **Sunspot axis ran from −50**: padding pushed a count below zero. Count-like series are now floored at 0
+  (CO₂ and temperature keep their breathing room).
+- **Year labels read "1,950"** (d3's thousands separator) → plain format.
+- **604 kB first-screen bundle** with a chunk-size warning, because the asteroid JSON was inlined → lazy chunk.
+- Three bugs found by reviewing against tests: the "warmest years" card named the wrong leader after re-sorting,
+  a signed change could print "−+0.50 °C", and negative anomalies lost their sign.
+- **JPL close-approach distances are centre-to-centre**: 2020 QG's 9,317 km ≈ 2,950 km above the ground, which
+  reconciles two published figures. Card text is generated from the data, never from memory.
+- **Two decimals of lunar distance tied the three closest passes** (0.017 / 0.018 / 0.018 LD) → three decimals.
+- In the current SILSO series the quietest year since 1913 is **2019**, not 2008–09; the pin is computed.
+- The in-app browser's screenshots time out right after a resize or click, and its clip / full-page captures come
+  out tiled, so verification used DOM reads plus full-viewport screenshots.
+
+### Open items
+- The control strip wraps to two rows with the Earth × Sun controls and to 222 px on phones — tidy in Phase 7.
+- Draw It First, the Intelligence panel and CSV upload arrive in Batches 2 and 3.
+- The bubble chart draws 7,727 `<circle>` elements (≈390 ms to switch in dev mode); revisit only if low-end
+  devices struggle.

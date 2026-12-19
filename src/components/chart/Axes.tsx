@@ -1,0 +1,95 @@
+import { memo } from 'react';
+import type { Scales } from '../../utils/chartMath';
+
+interface Props {
+  scales: Scales;
+  leftLabel: string;
+  rightLabel?: string;
+}
+
+const TICK_FONT = 11;
+
+/**
+ * Grid, ticks and axis labels. Memoized: it only re-renders when the scales change.
+ * Gridlines sit at stroke-opacity 0.12 so they guide the eye without cluttering the chart.
+ */
+export const Axes = memo(function Axes({ scales, leftLabel, rightLabel }: Props) {
+  const { plot, x, yLeft, yRight, height } = scales;
+  const xTicks = x.ticks(Math.max(3, Math.floor(plot.w / 110)));
+  const yTicks = yLeft.ticks(5);
+  const bottom = plot.y + plot.h;
+  const formatY = yLeft.tickFormat(5, undefined);
+  // Years must read "1950", not "1,950": bypass the thousands separator d3 adds by default.
+  const formatX = (tick: number) => String(tick);
+
+  return (
+    <g>
+      {yTicks.map((tick) => (
+        <g key={`y-${tick}`}>
+          <line
+            x1={plot.x}
+            x2={plot.x + plot.w}
+            y1={yLeft(tick)}
+            y2={yLeft(tick)}
+            stroke="#f1f5f9"
+            strokeOpacity={0.12}
+          />
+          <text
+            x={plot.x - 8}
+            y={yLeft(tick)}
+            textAnchor="end"
+            dominantBaseline="middle"
+            fontSize={TICK_FONT}
+            className="fill-muted"
+          >
+            {formatY(tick)}
+          </text>
+        </g>
+      ))}
+
+      {xTicks.map((tick) => (
+        <text
+          key={`x-${tick}`}
+          x={x(tick)}
+          y={bottom + 18}
+          textAnchor="middle"
+          fontSize={TICK_FONT}
+          className="fill-muted"
+        >
+          {formatX(tick)}
+        </text>
+      ))}
+
+      {/* Axis lines */}
+      <line x1={plot.x} x2={plot.x + plot.w} y1={bottom} y2={bottom} stroke="#2b3f5e" />
+      <line x1={plot.x} x2={plot.x} y1={plot.y - 6} y2={bottom} stroke="#2b3f5e" />
+
+      <text x={plot.x} y={plot.y - 32} fontSize={TICK_FONT} className="fill-muted">
+        {leftLabel}
+      </text>
+      <text x={plot.x + plot.w} y={height - 4} textAnchor="end" fontSize={TICK_FONT} className="fill-muted">
+        Year
+      </text>
+
+      {yRight &&
+        yRight.ticks(5).map((tick) => (
+          <text
+            key={`yr-${tick}`}
+            x={plot.x + plot.w + 8}
+            y={yRight(tick)}
+            textAnchor="start"
+            dominantBaseline="middle"
+            fontSize={TICK_FONT}
+            className="fill-solar"
+          >
+            {yRight.tickFormat(5, undefined)(tick)}
+          </text>
+        ))}
+      {yRight && rightLabel && (
+        <text x={plot.x + plot.w} y={plot.y - 32} textAnchor="end" fontSize={TICK_FONT} className="fill-solar">
+          {rightLabel}
+        </text>
+      )}
+    </g>
+  );
+});

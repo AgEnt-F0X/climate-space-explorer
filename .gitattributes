@@ -1,0 +1,7 @@
+# Use LF line endings everywhere (Vercel builds on Linux; keeps diffs clean across OSes).
+* text=auto eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.ico binary

@@ -1,0 +1,25 @@
+# dependencies
+node_modules
+
+# build output
+dist
+dist-ssr
+
+# vercel
+.vercel
+
+# secrets and local config (only the template is tracked)
+.env*
+!.env.example
+*.local
+
+# editor / tool internals
+.zcode
+.vscode
+.idea
+
+# misc
+*.log
+.DS_Store
+Thumbs.db
+coverage

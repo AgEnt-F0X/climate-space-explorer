@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/explain.ts": {
+      "maxDuration": 20
+    }
+  }
+}

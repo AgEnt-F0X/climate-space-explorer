@@ -1,7 +1,9 @@
 import { Orbit, Upload } from 'lucide-react';
 import type { ExplainTier } from '../../shared/types';
 import type { CuratedId, EarthSeriesId } from '../datasets/registry';
+import type { CityLoadState, CitySelection } from '../hooks/useDataset';
 import type { BirthYearState } from '../utils/captions';
+import { CitySearch } from './CitySearch';
 import { Segmented, Toggle, type SegmentOption } from './ui/primitives';
 
 const DATASETS: readonly SegmentOption<CuratedId>[] = [
@@ -25,6 +27,9 @@ interface Props {
   datasetId: CuratedId;
   onDatasetId: (id: CuratedId) => void;
   cityName: string;
+  city: CitySelection;
+  onCity: (city: CitySelection) => void;
+  cityLoad: CityLoadState;
   earthSeries: EarthSeriesId;
   onEarthSeries: (id: EarthSeriesId) => void;
   overlay: boolean;
@@ -35,11 +40,14 @@ interface Props {
   onTier: (tier: ExplainTier) => void;
 }
 
-/** Top control strip: dataset pills, city, birth year and the 3-tier explanation switch. */
+/** Top control strip: dataset pills, city search, birth year and the 3-tier explanation switch. */
 export function ControlStrip({
   datasetId,
   onDatasetId,
   cityName,
+  city,
+  onCity,
+  cityLoad,
   earthSeries,
   onEarthSeries,
   overlay,
@@ -79,6 +87,10 @@ export function ControlStrip({
         <Upload size={14} aria-hidden="true" />
         Upload CSV
       </button>
+
+      {datasetId === 'city' && (
+        <CitySearch value={city} onChange={onCity} load={cityLoad} className="w-full sm:w-60" />
+      )}
 
       {datasetId === 'earth-sun' && (
         <div className="flex flex-wrap items-center gap-2">

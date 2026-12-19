@@ -139,15 +139,20 @@ export function PinLayer({ pins, scales, chartWidth, chartHeight, overlaySeriesI
               </button>
             </div>
             <p className="mt-1.5 text-xs leading-5 text-muted">{open.pin.summary}</p>
-            <a
-              href={open.pin.sourceUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent transition-colors hover:text-accent-deep"
-            >
-              Source: {open.pin.sourceLabel}
-              <ExternalLink size={12} aria-hidden="true" />
-            </a>
+            {open.pin.sourceUrl ? (
+              <a
+                href={open.pin.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent transition-colors hover:text-accent-deep"
+              >
+                Source: {open.pin.sourceLabel}
+                <ExternalLink size={12} aria-hidden="true" />
+              </a>
+            ) : (
+              // Automatically detected pins have no external source to link to.
+              <p className="mt-2 text-xs font-medium text-muted">{open.pin.sourceLabel}</p>
+            )}
           </div>,
           portalHost,
         )

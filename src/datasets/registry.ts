@@ -10,6 +10,8 @@ import { PIN_SPECS, SOURCES, type PinSpec } from '../data/curated';
 import type {
   AnomalyPin,
   DataPoint,
+  DatasetOrigin,
+  Place,
   ScienceDataset,
   Series,
   SeriesMeta,
@@ -113,21 +115,45 @@ const SUNSPOT_POINTS = toPoints(sunspots.points);
 const CITY_POINTS = toPoints(mumbai.points);
 // ── Dataset builders ──────────────────────────────────────────────────────────────────────────
 
-export function buildCityDataset(): ScienceDataset {
+/** The bundled city, used as the default view and as the offline fallback for any failed city load. */
+export const MUMBAI_PLACE: Place = {
+  name: mumbai.meta.city,
+  latitude: mumbai.meta.latitude,
+  longitude: mumbai.meta.longitude,
+};
+export const MUMBAI_CITY_KEY = 'city:mumbai';
+
+/** True for search results that resolve to the bundled city, so no network call is needed. */
+export function isBundledCity(latitude: number, longitude: number): boolean {
+  return (
+    Math.abs(latitude - MUMBAI_PLACE.latitude) < 0.1 &&
+    Math.abs(longitude - MUMBAI_PLACE.longitude) < 0.1
+  );
+}
+
+export interface CityDatasetOverride {
+  place: Place;
+  points: DataPoint[];
+  origin: DatasetOrigin;
+}
+
+/** Bundled Mumbai snapshot, or a live city when an override is supplied. */
+export function buildCityDataset(override?: CityDatasetOverride): ScienceDataset {
+  const place = override?.place ?? MUMBAI_PLACE;
   return {
-    id: 'city:mumbai',
+    id: override ? `city:${place.latitude.toFixed(3)},${place.longitude.toFixed(3)}` : MUMBAI_CITY_KEY,
     kind: 'city',
-    title: 'Mumbai · Annual mean temperature',
+    title: `${place.name} · Annual mean temperature`,
     subtitle: 'How the average temperature of each year has changed since 1950.',
-    place: { name: mumbai.meta.city, latitude: mumbai.meta.latitude, longitude: mumbai.meta.longitude },
+    place,
     xUnit: 'year',
-    series: [{ meta: CITY_TEMP, points: CITY_POINTS }],
+    series: [{ meta: CITY_TEMP, points: override?.points ?? CITY_POINTS }],
     activeSeriesId: CITY_TEMP.id,
     pins: [],
-    sources: [SOURCES.openMeteo, SOURCES.ecmwf],
-    ...rangeOf(CITY_POINTS),
+    sources: override ? [SOURCES.openMeteo] : [SOURCES.openMeteo, SOURCES.ecmwf],
+    ...rangeOf(override?.points ?? CITY_POINTS),
     revealCutoff: CURATED_REVEAL_CUTOFF,
-    origin: 'snapshot',
+    origin: override?.origin ?? 'snapshot',
     notices: [],
     glossaryKeys: ['°C'],
   };

@@ -7,7 +7,6 @@ import { ControlStrip } from './components/ControlStrip';
 import { IntelligencePanel } from './components/IntelligencePanel';
 import { Badge } from './components/ui/primitives';
 import {
-  buildCityDataset,
   buildEarthSunDataset,
   getSeries,
   loadAsteroidsDataset,
@@ -16,9 +15,17 @@ import {
   type EarthSeriesId,
 } from './datasets/registry';
 import { maskDatasetForReveal, useSketch, type ChartMode } from './hooks/useSketch';
-import { birthYearNote, chartCaption, parseBirthYear, type BirthYearState } from './utils/captions';
+import {
+  birthYearNote,
+  chartCaption,
+  cityFallbackNotice,
+  parseBirthYear,
+  type BirthYearState,
+  type StatusNotice,
+} from './utils/captions';
 import { formatValue } from './utils/chartMath';
 import { correlationInfo, summarizeSeries } from './utils/statsEngine';
+import { DEFAULT_CITY, useCityDataset, type CitySelection } from './hooks/useDataset';
 
 interface LegendEntry {
   label: string;
@@ -118,6 +125,8 @@ interface ChartCardProps {
   mode: ChartMode;
   masked: boolean;
   sketch: ReturnType<typeof useSketch>;
+  /** Inline status lines shown above the chart (e.g. a city that fell back to the snapshot). */
+  statusNotices: StatusNotice[];
   onModeChange: (mode: ChartMode) => void;
 }
 
@@ -131,6 +140,7 @@ function ChartCard({
   mode,
   masked,
   sketch,
+  statusNotices,
   onModeChange,
 }: ChartCardProps) {
   const active = getSeries(dataset, dataset.activeSeriesId) ?? dataset.series[0];
@@ -150,8 +160,8 @@ function ChartCard({
   const hasPins = visiblePins.length > 0;
   const birthYearHidden = masked && birthYear.year !== null && birthYear.year > dataset.revealCutoff;
 
-  const notice = birthYear.error
-    ? { tone: 'error' as const, text: birthYear.error }
+  const birthYearNotice = birthYear.error
+    ? ({ tone: 'error', text: birthYear.error } as const)
     : !birthYearHidden && birthYear.year !== null
       ? (() => {
           const text = birthYearNote(
@@ -161,7 +171,7 @@ function ChartCard({
             visibleSummarised.meta.label,
             visibleSummarised.points.some((point) => Math.round(point.x) === birthYear.year),
           );
-          return text ? { tone: 'note' as const, text } : null;
+          return text ? ({ tone: 'note', text } as const) : null;
         })()
       : null;
 
@@ -169,14 +179,23 @@ function ChartCard({
 
   return (
     <>
-      <div className="min-h-5">
-        {notice && (
+      <div className="min-h-5 space-y-0.5" aria-live="polite">
+        {statusNotices.map((notice) => (
           <p
-            id="birth-year-note"
+            key={notice.text}
             role="status"
             className={notice.tone === 'error' ? 'text-xs text-coral' : 'text-xs text-muted'}
           >
             {notice.tone === 'error' ? notice.text : `Note: ${notice.text}`}
+          </p>
+        ))}
+        {birthYearNotice && (
+          <p
+            id="birth-year-note"
+            role="status"
+            className={birthYearNotice.tone === 'error' ? 'text-xs text-coral' : 'text-xs text-muted'}
+          >
+            {birthYearNotice.tone === 'error' ? birthYearNotice.text : `Note: ${birthYearNotice.text}`}
           </p>
         )}
       </div>
@@ -185,10 +204,18 @@ function ChartCard({
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0 flex-1 basis-72">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 id="chart-title" className="truncate text-base font-semibold text-ink">
+              <h2 id="chart-title" className="min-w-0 truncate text-base font-semibold text-ink">
                 {dataset.title}
               </h2>
               {asteroidsAutoSwitched && <Badge tone="solar">Yearly count mode</Badge>}
+              {dataset.notices.map((notice) => (
+                <Badge
+                  key={notice}
+                  title={notice === 'Offline snapshot' ? 'Live data could not be loaded — showing the bundled snapshot.' : undefined}
+                >
+                  {notice}
+                </Badge>
+              ))}
             </div>
             <p className="mt-0.5 text-xs leading-5 text-muted">{dataset.subtitle}</p>
           </div>
@@ -317,10 +344,11 @@ interface ExplorerWorkspaceProps {
   birthYear: BirthYearState;
   tier: ExplainTier;
   mode: ChartMode;
+  statusNotices: StatusNotice[];
   onModeChange: (mode: ChartMode) => void;
 }
 
-function ExplorerWorkspace({ dataset, birthYear, tier, mode, onModeChange }: ExplorerWorkspaceProps) {
+function ExplorerWorkspace({ dataset, birthYear, tier, mode, statusNotices, onModeChange }: ExplorerWorkspaceProps) {
   const active = getSeries(dataset, dataset.activeSeriesId) ?? dataset.series[0];
   const perYear = getSeries(dataset, 'approachesPerYear');
   const summarised = active.meta.kind === 'bubble' && perYear ? perYear : active;
@@ -388,6 +416,7 @@ function ExplorerWorkspace({ dataset, birthYear, tier, mode, onModeChange }: Exp
           mode={mode}
           masked={masked}
           sketch={sketch}
+          statusNotices={statusNotices}
           onModeChange={onModeChange}
         />
       </div>
@@ -407,11 +436,15 @@ function ExplorerWorkspace({ dataset, birthYear, tier, mode, onModeChange }: Exp
 
 export function App() {
   const [datasetId, setDatasetId] = useState<CuratedId>('city');
+  const [city, setCity] = useState<CitySelection>(DEFAULT_CITY);
   const [earthSeries, setEarthSeries] = useState<EarthSeriesId>('temp');
   const [overlay, setOverlay] = useState(true);
   const [birthYear, setBirthYear] = useState(() => parseBirthYear('2009'));
   const [tier, setTier] = useState<ExplainTier>('student');
   const [mode, setMode] = useState<ChartMode>('explore');
+
+  // My City Climate: the bundled snapshot until another city resolves, then its live ERA5 series.
+  const { dataset: cityDataset, load: cityLoad } = useCityDataset(city);
 
   // The asteroid snapshot is a separate ~300 KB chunk: fetched after first paint, cached in the registry.
   const [asteroids, setAsteroids] = useState<ScienceDataset | null>(null);
@@ -430,7 +463,7 @@ export function App() {
   }, [loadAsteroids]);
 
   const dataset = useMemo(() => {
-    if (datasetId === 'city') return buildCityDataset();
+    if (datasetId === 'city') return cityDataset;
     if (datasetId === 'earth-sun') return buildEarthSunDataset({ active: earthSeries, overlay });
     if (!asteroids) return null;
     // Asteroids auto-switch: Draw It First uses the yearly close-approach line series instead of event bubbles.
@@ -443,14 +476,24 @@ export function App() {
       };
     }
     return asteroids;
-  }, [datasetId, earthSeries, overlay, asteroids, mode]);
+  }, [datasetId, earthSeries, overlay, asteroids, mode, cityDataset]);
+
+  // A failed city load explains itself above the chart, next to the "Offline snapshot" badge.
+  const statusNotices = useMemo<StatusNotice[]>(() => {
+    if (datasetId !== 'city') return [];
+    const notice = cityFallbackNotice(cityLoad, DEFAULT_CITY.name);
+    return notice ? [notice] : [];
+  }, [datasetId, cityLoad]);
 
   return (
     <main className="mx-auto flex min-h-screen max-w-[1600px] flex-col gap-3 p-3 lg:p-5">
       <ControlStrip
         datasetId={datasetId}
         onDatasetId={setDatasetId}
-        cityName={dataset?.place?.name ?? 'Mumbai'}
+        cityName={dataset?.place?.name ?? DEFAULT_CITY.name}
+        city={city}
+        onCity={setCity}
+        cityLoad={cityLoad}
         earthSeries={earthSeries}
         onEarthSeries={setEarthSeries}
         overlay={overlay}
@@ -467,6 +510,7 @@ export function App() {
           birthYear={birthYear}
           tier={tier}
           mode={mode}
+          statusNotices={statusNotices}
           onModeChange={setMode}
         />
       ) : (

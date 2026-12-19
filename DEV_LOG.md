@@ -230,3 +230,52 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - `npm run build` → OK (first-screen bundle 342.46 kB / 111.80 kB gzip; lazy asteroid chunk 306.79 kB / 96.37 kB gzip).
 
 
+
+---
+
+## Phase 5 — Live City Climate & Geocoding (`My City Climate`)
+
+**Commit:** `feat(city): add live Open-Meteo ERA5 city search, caching, and offline fallback`
+
+### Built
+- `src/datasets/geocoding.ts`: `searchCities` (Open-Meteo geocoding, ≤ 5 results, 8 s timeout, session memo for
+  hits *and* misses, no fetch below 2 characters), `parseGeocodingResponse`, `formatPlaceName`,
+  `cityCacheKey` (lat,lon to 3 decimals), `SEARCH_DEBOUNCE_MS = 300`.
+- `src/datasets/cityClimate.ts`: `fetchCityAnnualSeries` with the mandated abort + safe-cache pattern
+  (`sc5_city_v1_` prefix, all storage access wrapped in `try/catch`). The 15 s timeout surfaces as
+  `CityClimateError('timeout')` so it can be told apart from a user abort (`AbortError`); HTTP 400/413 fall
+  back to three sequential ~25-year chunks that are merged before `aggregateDailyToAnnual` (reuses
+  `aggregate.ts`, ≥ 330 valid days per year); fewer than 10 annual records is an error.
+- `src/hooks/useDataset.ts`: `useCityDataset` (effect cleanup aborts the in-flight request on every city
+  switch, loaded cities stay in memory, `cityDatasetFor` keeps the current chart while loading and lands on
+  the bundled snapshot + `Offline snapshot` notice on any failure), `CitySelection`, `DEFAULT_CITY`,
+  `isCitySelection` (guard for the Phase 7 persistence).
+- `src/components/CitySearch.tsx`: WAI-ARIA combobox (`ArrowDown`/`ArrowUp`/`Enter`/`Escape`,
+  `aria-activedescendant`), 300 ms debounce, inline `No city found for '…'` and `Couldn’t search…` states,
+  in-field loading spinner, reset-to-default button.
+- `src/components/ControlStrip.tsx` (search shown only in `My City Climate`), `src/datasets/registry.ts`
+  (`buildCityDataset(override)` builds live cities; `MUMBAI_PLACE`, `isBundledCity` so a result on Mumbai
+  reuses the snapshot with no fetch), `src/App.tsx` + `src/utils/captions.ts` (`cityFallbackNotice` shown
+  above the chart; dataset `notices` rendered as badges), `Badge` gained an optional `title`.
+- `src/components/chart/PinLayer.tsx`: a pin without `sourceUrl` (auto-detected) no longer renders an empty link.
+- Tests: `src/test/cityClimate.test.ts` (17) — caching, blocked/quota-limited storage, mid-fetch abort,
+  pre-aborted signal, timeout, HTTP 500 and 429 fallback, 400 → chunk merge, short-year drop, geocoding edges.
+
+### Verified
+- `npx tsc --noEmit` → clean. `npx vitest run --reporter=dot` → **99 passed / 99** (9 files).
+- `npm run build` → OK (355.00 kB / 116.05 kB gzip first screen).
+- Live endpoint probes (curl, 2026-12-19): full 76-year ERA5 request → HTTP 200, 484 KB raw / ~96 KB compressed,
+  3.5–5 s compressed (15.4 s for an uncompressed cold request); `access-control-allow-origin: *` on the archive;
+  geocoding `asdfghjkl` → body without `results` (→ empty list → friendly inline message).
+
+### Edge cases caught
+- Open-Meteo throttles bursts: after ~5 archive calls within a minute it answers HTTP 429 ("Minutely API request
+  limit exceeded"). 429 is deliberately not chunk-retried; the UI reads "The data service is busy right now.
+  Try again in a minute."
+- Merely focusing the field must not fire a search: typed text equal to the selected city's label is ignored.
+- A delayed blur-restore could overwrite a freshly selected label (stale closure) — the label is now read from
+  a ref at call time and blur is suppressed on selection.
+
+### Open items
+- Control strip height on phones (Phase 2 item) is addressed in Phase 7 together with the responsive pass.
+- Browser smoke check is intentionally deferred to the end of Phase 7 (one pass, as mandated).

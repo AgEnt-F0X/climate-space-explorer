@@ -192,9 +192,22 @@ export interface DatasetLite {
   phase: 'explore' | 'draw-hidden' | 'draw-revealed';
 }
 
+/** Legacy jargon input: rows as arrays aligned with `headers`. */
 export interface JargonInput {
   headers: string[];
   sampleRows: (string | number | null)[][];
+}
+
+/** Jargon input sent by the CSV uploader: rows keyed by header. */
+export interface JargonHeadersInput {
+  headers: string[];
+  sampleRows: Record<string, string>[];
+}
+
+/** One translated column header. */
+export interface JargonLabel {
+  label: string;
+  unit?: string;
 }
 
 export interface ExplainRequest {
@@ -207,6 +220,8 @@ export interface ExplainRequest {
   pins?: { x: number; title: string }[];
   question?: string;
   jargon?: JargonInput;
+  /** Accepted alongside the legacy `jargon` field. */
+  jargonHeaders?: JargonHeadersInput;
 }
 
 export interface ExplainResponse {
@@ -214,8 +229,11 @@ export interface ExplainResponse {
   bullets: string[];
   takeaway: string;
   answer?: string;
-  /** Jargon kind only: original header → plain-English label. */
-  labels?: Record<string, string>;
+  /**
+   * Jargon kind only: original header → plain-English label. A plain string for legacy `jargon`
+   * requests, `{ label, unit? }` for `jargonHeaders`.
+   */
+  labels?: Record<string, string | JargonLabel>;
   /** Indicates whether the response came from the live LLM or the deterministic template. */
   source?: 'ai' | 'fallback';
 }

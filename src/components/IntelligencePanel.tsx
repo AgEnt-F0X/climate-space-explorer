@@ -4,18 +4,20 @@ import type {
   ExplainKind,
   ExplainRequest,
   ExplainTier,
+  JargonLabel,
   ScienceDataset,
   SketchResult,
   StatsSummary,
 } from '../../shared/types';
 import { buildExplainerPayload } from '../../shared/explainPayload';
 import { getSeries, type ResolvedPin } from '../datasets/registry';
-import { useExplainer } from '../hooks/useExplainer';
+import { useExplainer, type ExplainerSource, type ExplainerStatus } from '../hooks/useExplainer';
 import { buildFallbackExplainer } from '../api/fallbackExplainer';
 import { fetchExplanation, getCachedExplanation } from '../api/explainClient';
 import { AiExplainer } from './panel/AiExplainer';
 import { AskThisChart } from './panel/AskThisChart';
 import { CorrelationCard } from './panel/CorrelationCard';
+import { JargonCard } from './panel/JargonCard';
 import { KpiTiles } from './panel/KpiTiles';
 import { SourceDrawer } from './panel/SourceDrawer';
 
@@ -27,9 +29,19 @@ interface Props {
   birthYear: number | null;
   masked: boolean;
   sketchResult: SketchResult | null;
+  /** Column translations for an uploaded CSV; omitted for curated datasets. */
+  jargon: {
+    /** Headers in file order, each with its current label. */
+    entries: { header: string; label: JargonLabel }[];
+    status: ExplainerStatus;
+    source: ExplainerSource;
+  } | null;
 }
 
 function starterChipsFor(dataset: ScienceDataset, masked: boolean): readonly [string, string] {
+  if (dataset.kind === 'csv') {
+    return masked ? ['What is the overall trend?', 'Which point stands out?'] : ['What is the overall trend?', 'Which point stands out most?'];
+  }
   if (dataset.kind === 'city') {
     return masked
       ? ['How did temperature shift by 1995?', 'Is this natural variation?']
@@ -54,6 +66,7 @@ export function IntelligencePanel({
   birthYear,
   masked,
   sketchResult,
+  jargon,
 }: Props) {
   const activeSeries = getSeries(visibleDataset, visibleDataset.activeSeriesId) ?? visibleDataset.series[0];
   const phase = masked ? 'draw-hidden' : sketchResult ? 'draw-revealed' : 'explore';
@@ -160,14 +173,16 @@ export function IntelligencePanel({
       aria-label="Intelligence panel"
       className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4"
     >
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Intelligence panel</h2>
-        <span className="text-[11px] tabular-nums text-muted">
-          {visibleDataset.startYear}–{windowEnd}
+        <span className="truncate text-[11px] tabular-nums text-muted">
+          {visibleDataset.xUnit === 'index' ? `Rows ${visibleDataset.startYear}–${windowEnd}` : `${visibleDataset.startYear}–${windowEnd}`}
         </span>
       </div>
 
-      <KpiTiles stats={stats} birthYear={birthYear} masked={masked} />
+      <KpiTiles stats={stats} birthYear={birthYear} masked={masked} xUnit={visibleDataset.xUnit} />
+
+      {jargon && <JargonCard entries={jargon.entries} status={jargon.status} source={jargon.source} />}
 
       <AiExplainer
         tier={tier}

@@ -14,6 +14,7 @@ import {
   type ExplainRequest,
   type ExplainResponse,
   type ExplainTier,
+  type JargonHeadersInput,
   type JargonInput,
   type Regression,
   type ScienceDataset,
@@ -21,9 +22,13 @@ import {
   type SketchResult,
   type StatsSummary,
 } from './types';
+import { translateHeader, translateHeaders } from './jargonDictionary';
 
 export const MAX_QUESTION_CHARS = 200;
 export const MAX_BODY_BYTES = 65_536;
+/** Upper bound on translated headers per request: wide scientific tables stay well under the body limit. */
+export const MAX_JARGON_HEADERS = 60;
+const MAX_JARGON_CELL_CHARS = 40;
 
 const COUNT_UNITS = new Set(['sunspots', 'approaches']);
 
@@ -124,6 +129,42 @@ export interface BuildExplainerPayloadInput {
   sketch?: SketchResult | null;
   question?: string;
   jargon?: JargonInput;
+  jargonHeaders?: JargonHeadersInput;
+}
+
+/** Headers a jargon request asks about, whichever input shape was used; empty for other kinds. */
+export function requestedJargonHeaders(req: ExplainRequest): string[] {
+  if (req.kind !== 'jargon') return [];
+  if (req.jargonHeaders) return req.jargonHeaders.headers;
+  return req.jargon ? req.jargon.headers : [];
+}
+
+const clipJargonCell = (cell: unknown): string => {
+  if (cell === null || cell === undefined) return '';
+  if (typeof cell === 'number') return Number.isFinite(cell) ? String(cell).slice(0, MAX_JARGON_CELL_CHARS) : '';
+  return typeof cell === 'string' ? cell.slice(0, MAX_JARGON_CELL_CHARS) : '';
+};
+
+/** Object-row jargon input with unknown keys, blank headers and oversized cells stripped. */
+export function cleanJargonHeadersInput(raw: unknown): JargonHeadersInput | null {
+  if (!isRecord(raw) || !Array.isArray(raw.headers)) return null;
+  const headers: string[] = [];
+  for (const header of raw.headers.slice(0, MAX_JARGON_HEADERS)) {
+    const text = typeof header === 'string' ? header.trim().slice(0, 60) : '';
+    if (text.length > 0 && !headers.includes(text)) headers.push(text);
+  }
+  if (headers.length === 0) return null;
+
+  const sampleRows: Record<string, string>[] = [];
+  if (Array.isArray(raw.sampleRows)) {
+    for (const row of raw.sampleRows.slice(0, 3)) {
+      if (!isRecord(row)) continue;
+      const cleanRow: Record<string, string> = {};
+      for (const header of headers) cleanRow[header] = clipJargonCell(row[header]);
+      sampleRows.push(cleanRow);
+    }
+  }
+  return { headers, sampleRows };
 }
 
 /**
@@ -174,6 +215,11 @@ export function buildExplainerPayload(input: BuildExplainerPayloadInput): Explai
         row.slice(0, 20).map((cell) => (cell === null ? null : typeof cell === 'number' ? cell : String(cell).slice(0, 40))),
       ),
     };
+  }
+
+  if (input.kind === 'jargon' && input.jargonHeaders) {
+    const cleaned = cleanJargonHeadersInput(input.jargonHeaders);
+    if (cleaned) payload.jargonHeaders = cleaned;
   }
 
   return payload;
@@ -345,6 +391,11 @@ export function sanitizeExplainRequest(raw: unknown): ExplainRequest | null {
     };
   }
 
+  if (kind === 'jargon') {
+    const jargonHeaders = cleanJargonHeadersInput(raw.jargonHeaders);
+    if (jargonHeaders) clean.jargonHeaders = jargonHeaders;
+  }
+
   return clean;
 }
 
@@ -495,12 +546,26 @@ export function isOffTopicQuestion(question: string, req: ExplainRequest): boole
 export function buildDeterministicFallback(req: ExplainRequest): ExplainResponse {
   const { dataset, stats, tier, sketch, pins = [], question } = req;
 
+  // CSV uploader (object rows): `{ label, unit? }` per header from the deterministic dictionary.
+  if (req.kind === 'jargon' && req.jargonHeaders) {
+    const labels = translateHeaders(req.jargonHeaders.headers);
+    return {
+      headline: 'Plain-English column labels',
+      bullets: req.jargonHeaders.headers.slice(0, 3).map((h) => `${h} → ${labels[h].label}`),
+      takeaway: 'Labels come from a built-in science dictionary, based on the column names.',
+      labels,
+      source: 'fallback',
+    };
+  }
+
+  // Legacy (row arrays): header → plain string, unchanged.
   if (req.kind === 'jargon' && req.jargon) {
     const labels: Record<string, string> = {};
     for (const header of req.jargon.headers) {
       const key = header.trim().toLowerCase();
       const matchedKey = Object.keys(JARGON_MAP).find((k) => key === k || key.includes(k));
-      labels[header] = matchedKey ? JARGON_MAP[matchedKey] : header.replace(/[_-]+/g, ' ');
+      // Headers the legacy table does not know still get the shared dictionary ("pl_rade" → "Planet radius").
+      labels[header] = matchedKey ? JARGON_MAP[matchedKey] : translateHeader(header).label;
     }
     return {
       headline: 'Plain-English column labels',

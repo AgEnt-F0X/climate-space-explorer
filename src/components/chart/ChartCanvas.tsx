@@ -91,6 +91,7 @@ export function ChartCanvas({ dataset, birthYear, mode, sketch }: Props) {
           birthYear={markerYear}
           maxX={revealCutoff}
           sketchPoints={isDrawMode && sketch.revealed ? sketch.alignedPoints : undefined}
+          indexX={dataset.xUnit === 'index'}
           svgRef={svgRef}
           aboveHover={
             pins.length > 0 ? (
@@ -109,6 +110,7 @@ export function ChartCanvas({ dataset, birthYear, mode, sketch }: Props) {
             scales={scales}
             leftLabel={active.meta.unitLong}
             rightLabel={overlay?.meta.unitLong}
+            xLabel={dataset.xUnit === 'index' ? 'Row number' : 'Year'}
           />
           {active.meta.kind === 'bubble' ? (
             <BubbleChart series={active} scales={scales} />

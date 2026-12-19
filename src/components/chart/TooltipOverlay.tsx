@@ -24,6 +24,8 @@ interface Props {
   maxX?: number;
   /** Optional binned sketch points shown in tooltip post-reveal for hidden years. */
   sketchPoints?: DataPoint[];
+  /** Row-number x axis (uploaded CSV without a time column): the tooltip title reads "Row 12". */
+  indexX?: boolean;
   /** Optional external ref to the underlying `<svg>` element (used by SketchLayer). */
   svgRef?: RefObject<SVGSVGElement | null>;
   /** Static data layers (drawn below the hover surface). */
@@ -59,6 +61,7 @@ export function TooltipOverlay({
   birthYear,
   maxX,
   sketchPoints,
+  indexX = false,
   svgRef: externalSvgRef,
   children,
   aboveHover,
@@ -144,7 +147,7 @@ export function TooltipOverlay({
         },
       ];
     } else {
-      title = String(Math.round(hover.point.x));
+      title = indexX ? `Row ${Math.round(hover.point.x)}` : String(Math.round(hover.point.x));
       rows = [
         {
           label: series.meta.label,

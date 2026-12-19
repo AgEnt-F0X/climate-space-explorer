@@ -279,3 +279,59 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 ### Open items
 - Control strip height on phones (Phase 2 item) is addressed in Phase 7 together with the responsive pass.
 - Browser smoke check is intentionally deferred to the end of Phase 7 (one pass, as mandated).
+
+---
+
+## Phase 6 — Resilient CSV Uploader & Jargon Translator
+
+**Commit:** `feat(csv): add validated CSV uploader, sentinel cleaner, sample messy CSV, and jargon translator`
+
+### Built
+- `src/data/sample-messy.csv`: 45 rows (1981–2025), cryptic headers (`obs_year`, `pl_orbper`, `pl_rade`,
+  `st_teff`, `T2M_MAX`, `co2`, `anom`), every sentinel form (`-999`, `-9999`, `N/A`, `null`, `none`, `***`, blank)
+  and one stray text cell (`pl_rade = unknown`).
+- `src/datasets/csvImport.ts` (lazy chunk, keeps papaparse out of the first bundle): hard pre-checks in order —
+  > 5 MB → `File is over 5 MB…`, `size === 0` / blank → `This file is empty.`, first 4 KB sniff (any NUL byte or
+  > 20% control bytes → `This looks like a binary file…`) — then papaparse with auto delimiter, BOM/UTF-16
+  decoding, de-duplicated blank headers, sentinel cleaning (`cleanedCount` → `Cleaned N missing/invalid rows.`),
+  `< 3` valid rows → `Found fewer than 3 valid numeric rows to plot.`. X axis: first header matching
+  `/year|date|time/i` whose values parse (years 1000–3000 or ISO/month-name dates) and run forwards, else
+  1-based row index. Every `CsvImportError` carries a recovery hint.
+- `src/datasets/csvDataset.ts`: `buildCsvSeries` / `buildCsvDataset` → the shared `ScienceDataset` shape (60%
+  `revealCutoff`, up to 3 auto-detected anomaly pins from `detectAnomalies`, even sampling above 2,000 points
+  with a notice, "Rows sorted by …" notice).
+- `shared/jargonDictionary.ts`: deterministic token dictionary + glossary + unit-suffix inference
+  (`T2M_MAX` → "Max temperature at 2 m", `pl_orbper` → "Planet orbital period", `pl_rade` → "Planet radius",
+  `st_teff` → "Star temperature", `co2` → "CO₂", `anom` → "Anomaly", unknown snake_case → Title Case).
+- Jargon contract (backward-compatible): `ExplainRequest.jargonHeaders { headers, sampleRows: Record<string,string>[] }`
+  next to the legacy `jargon`; `ExplainResponse.labels` is `Record<string, string | { label, unit? }>`.
+  `sanitizeExplainRequest` / `cleanJargonHeadersInput` (≤ 60 headers, 3 rows, 40-char cells, unknown keys dropped).
+- `server/explainCore.ts`: jargon-specific system prompt (asks for the `labels` object, treats sample values as
+  untrusted), `mergeJargonLabels` (model labels validated; dictionary fills the rest; a unit is only ever taken
+  from the dictionary or, when it has none, from the model), legacy requests still return plain strings.
+- `src/hooks/useJargonLabels.ts` (dictionary labels instantly, Gemini labels merged when they arrive; payload built
+  from dictionary labels only so an answer can never re-trigger itself), `src/components/CsvUploader.tsx`
+  (dropzone dialog: drag-and-drop, picker, `Load Sample Messy CSV`, error alert + hint, focus trap, Y-column
+  select once loaded, `YColumnSelect` reused in the control strip), `src/components/panel/JargonCard.tsx`.
+- Control strip: enabled `+ Upload CSV`, a `My CSV` pill once a file is loaded, Y-column select, and a disabled
+  `Born in` box with the note `Birth-year pin requires a Year column` for index-x files.
+- Chart/panel polish for uploads: x axis `Row number`, tooltip `Row 12`, row-based caption / KPI wording
+  (`rows`, `/10 rows`, `Peak row`), sources and pins without a URL render as text (no empty links).
+- Tests: `src/test/csvImport.test.ts` (25) — valid CSV, sample-messy (cleaning notice + auto-pins + 60% cutoff),
+  renamed PNG, control-byte noise, empty, header-only, 2-row, all-text, > 5 MB, 55-column, no-time-column fallback,
+  shuffled year column, ISO dates, sentinels, UTF-16, sampling, dictionary, payload sanitization, label merging,
+  grounding, and the handler end to end with and without a key.
+
+### Verified
+- `npx tsc --noEmit` → clean. `npx vitest run --reporter=dot` → **124 passed / 124** (10 files).
+- `npm run build` → OK (first screen 376.88 kB / 123.19 kB gzip; `csvImport` lazy chunk 25.38 kB / 9.80 kB gzip;
+  sample CSV chunk 1.88 kB).
+
+### Edge cases caught
+- A European-grouping heuristic first read `0.108` as `0108` (a lone `.ddd` group): now a single dot group is always
+  a decimal point; grouping needs two dot groups or a trailing decimal comma.
+- `samplePoints` produced 2,001 points for a 10,000-point series (stride rounding); it now returns exactly `limit`.
+- The jargon payload must not depend on AI labels, otherwise the improved labels change the payload hash and the
+  request re-fires in a loop.
+- A year column that is mostly ordered is accepted and sorted (with a notice); a fully shuffled one falls back to
+  the row index, as specified.

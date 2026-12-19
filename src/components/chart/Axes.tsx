@@ -5,6 +5,8 @@ interface Props {
   scales: Scales;
   leftLabel: string;
   rightLabel?: string;
+  /** x-axis caption: "Year" for time series, "Row number" for uploaded files without a time column. */
+  xLabel?: string;
 }
 
 const TICK_FONT = 11;
@@ -13,7 +15,7 @@ const TICK_FONT = 11;
  * Grid, ticks and axis labels. Memoized: it only re-renders when the scales change.
  * Gridlines sit at stroke-opacity 0.12 so they guide the eye without cluttering the chart.
  */
-export const Axes = memo(function Axes({ scales, leftLabel, rightLabel }: Props) {
+export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel = 'Year' }: Props) {
   const { plot, x, yLeft, yRight, height } = scales;
   const xTicks = x.ticks(Math.max(3, Math.floor(plot.w / 110)));
   const yTicks = yLeft.ticks(5);
@@ -68,7 +70,7 @@ export const Axes = memo(function Axes({ scales, leftLabel, rightLabel }: Props)
         {leftLabel}
       </text>
       <text x={plot.x + plot.w} y={height - 4} textAnchor="end" fontSize={TICK_FONT} className="fill-muted">
-        Year
+        {xLabel}
       </text>
 
       {yRight &&

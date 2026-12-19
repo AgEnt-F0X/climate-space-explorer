@@ -54,15 +54,20 @@ export function SourceDrawer({ sources, glossaryKeys }: Props) {
             <ul className="mt-1.5 space-y-1.5">
               {sources.map((source) => (
                 <li key={source.id}>
-                  <a
-                    href={source.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-medium text-accent transition-colors hover:text-accent-deep"
-                  >
-                    {source.label}
-                    <ExternalLink size={11} aria-hidden="true" />
-                  </a>
+                  {source.url ? (
+                    <a
+                      href={source.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-accent transition-colors hover:text-accent-deep"
+                    >
+                      {source.label}
+                      <ExternalLink size={11} aria-hidden="true" />
+                    </a>
+                  ) : (
+                    // Uploaded files have no public URL, so they are shown as plain text.
+                    <span className="font-medium text-ink">{source.label}</span>
+                  )}
                   {source.note && <p className="text-[11px] text-muted/80">{source.note}</p>}
                 </li>
               ))}

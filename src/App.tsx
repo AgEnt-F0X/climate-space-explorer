@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CircleDot, Eye, PencilLine, RotateCcw, Sparkles } from 'lucide-react';
-import type { ExplainTier, ScienceDataset } from '../shared/types';
+import type { ExplainTier, JargonLabel, ScienceDataset } from '../shared/types';
 import { ChartCanvas } from './components/chart/ChartCanvas';
 import { ScoreCard } from './components/chart/ScoreCard';
-import { ControlStrip } from './components/ControlStrip';
+import { ControlStrip, type CsvStripState, type DatasetView } from './components/ControlStrip';
+import { CsvUploader, type CsvColumnOption } from './components/CsvUploader';
 import { IntelligencePanel } from './components/IntelligencePanel';
 import { Badge } from './components/ui/primitives';
+import {
+  buildCsvDataset,
+  buildCsvSeries,
+  csvSeriesLabel,
+  type ParsedCsv,
+} from './datasets/csvDataset';
 import {
   buildEarthSunDataset,
   getSeries,
   loadAsteroidsDataset,
   resolvePins,
-  type CuratedId,
   type EarthSeriesId,
 } from './datasets/registry';
 import { maskDatasetForReveal, useSketch, type ChartMode } from './hooks/useSketch';
@@ -26,6 +32,18 @@ import {
 import { formatValue } from './utils/chartMath';
 import { correlationInfo, summarizeSeries } from './utils/statsEngine';
 import { DEFAULT_CITY, useCityDataset, type CitySelection } from './hooks/useDataset';
+import { useJargonLabels, type JargonState } from './hooks/useJargonLabels';
+
+/** Shown for uploaded files without a Year column, where the birth-year box is disabled. */
+const NO_BIRTH_YEAR_NOTE = 'Birth-year pin requires a Year column';
+const NO_BIRTH_YEAR: BirthYearState = { raw: '', year: null, error: null };
+
+/** What the intelligence panel lists under "Column translator". */
+export interface JargonPanelState {
+  entries: { header: string; label: JargonLabel }[];
+  status: JargonState['status'];
+  source: JargonState['source'];
+}
 
 interface LegendEntry {
   label: string;
@@ -155,6 +173,7 @@ function ChartCard({
         : visibleSummarised.meta.label,
     place: visibleDataset.place?.name,
     tier,
+    xUnit: visibleDataset.xUnit,
   });
 
   const hasPins = visiblePins.length > 0;
@@ -296,14 +315,18 @@ function ChartCard({
             {dataset.sources.map((source, index) => (
               <span key={source.id}>
                 {index > 0 && ' · '}
-                <a
-                  href={source.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-accent transition-colors hover:text-accent-deep"
-                >
-                  {source.label}
-                </a>
+                {source.url ? (
+                  <a
+                    href={source.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-accent transition-colors hover:text-accent-deep"
+                  >
+                    {source.label}
+                  </a>
+                ) : (
+                  source.label
+                )}
               </span>
             ))}
           </p>
@@ -345,10 +368,11 @@ interface ExplorerWorkspaceProps {
   tier: ExplainTier;
   mode: ChartMode;
   statusNotices: StatusNotice[];
+  jargon: JargonPanelState | null;
   onModeChange: (mode: ChartMode) => void;
 }
 
-function ExplorerWorkspace({ dataset, birthYear, tier, mode, statusNotices, onModeChange }: ExplorerWorkspaceProps) {
+function ExplorerWorkspace({ dataset, birthYear, tier, mode, statusNotices, jargon, onModeChange }: ExplorerWorkspaceProps) {
   const active = getSeries(dataset, dataset.activeSeriesId) ?? dataset.series[0];
   const perYear = getSeries(dataset, 'approachesPerYear');
   const summarised = active.meta.kind === 'bubble' && perYear ? perYear : active;
@@ -429,19 +453,26 @@ function ExplorerWorkspace({ dataset, birthYear, tier, mode, statusNotices, onMo
         birthYear={birthYear.year}
         masked={masked}
         sketchResult={isDrawActive && sketch.revealed ? sketch.result : null}
+        jargon={jargon}
       />
     </div>
   );
 }
 
 export function App() {
-  const [datasetId, setDatasetId] = useState<CuratedId>('city');
+  const [datasetId, setDatasetId] = useState<DatasetView>('city');
   const [city, setCity] = useState<CitySelection>(DEFAULT_CITY);
   const [earthSeries, setEarthSeries] = useState<EarthSeriesId>('temp');
   const [overlay, setOverlay] = useState(true);
   const [birthYear, setBirthYear] = useState(() => parseBirthYear('2009'));
   const [tier, setTier] = useState<ExplainTier>('student');
   const [mode, setMode] = useState<ChartMode>('explore');
+
+  // Uploaded CSV: the cleaned table, the plotted column, and whether the dropzone dialog is open.
+  const [csv, setCsv] = useState<ParsedCsv | null>(null);
+  const [csvHeader, setCsvHeader] = useState<string | null>(null);
+  const [csvOpen, setCsvOpen] = useState(false);
+  const jargonLabels = useJargonLabels(csv);
 
   // My City Climate: the bundled snapshot until another city resolves, then its live ERA5 series.
   const { dataset: cityDataset, load: cityLoad } = useCityDataset(city);
@@ -462,7 +493,22 @@ export function App() {
     loadAsteroids();
   }, [loadAsteroids]);
 
+  const csvSeries = useMemo(
+    () => (csv ? buildCsvSeries(csv, jargonLabels.labels) : null),
+    [csv, jargonLabels.labels],
+  );
+  const activeCsvHeader = csvHeader ?? csv?.numericHeaders[0] ?? '';
+  const csvColumns = useMemo<CsvColumnOption[]>(
+    () =>
+      csv?.numericHeaders.map((header) => {
+        const label = csvSeriesLabel(header, jargonLabels.labels);
+        return { value: header, label, raw: header !== label ? header : undefined };
+      }) ?? [],
+    [csv, jargonLabels.labels],
+  );
+
   const dataset = useMemo(() => {
+    if (datasetId === 'csv') return csv && csvSeries ? buildCsvDataset(csv, csvSeries, activeCsvHeader) : cityDataset;
     if (datasetId === 'city') return cityDataset;
     if (datasetId === 'earth-sun') return buildEarthSunDataset({ active: earthSeries, overlay });
     if (!asteroids) return null;
@@ -476,14 +522,44 @@ export function App() {
       };
     }
     return asteroids;
-  }, [datasetId, earthSeries, overlay, asteroids, mode, cityDataset]);
+  }, [datasetId, earthSeries, overlay, asteroids, mode, cityDataset, csv, csvSeries, activeCsvHeader]);
+
+  // Uploaded files without a time column are plotted by row, so there is no year to pin.
+  const birthYearDisabled = dataset?.xUnit === 'index';
+  const shownBirthYear = birthYearDisabled ? NO_BIRTH_YEAR : birthYear;
 
   // A failed city load explains itself above the chart, next to the "Offline snapshot" badge.
   const statusNotices = useMemo<StatusNotice[]>(() => {
-    if (datasetId !== 'city') return [];
-    const notice = cityFallbackNotice(cityLoad, DEFAULT_CITY.name);
-    return notice ? [notice] : [];
-  }, [datasetId, cityLoad]);
+    const notices: StatusNotice[] = [];
+    if (datasetId === 'city') {
+      const notice = cityFallbackNotice(cityLoad, DEFAULT_CITY.name);
+      if (notice) notices.push(notice);
+    }
+    if (birthYearDisabled) notices.push({ tone: 'note', text: NO_BIRTH_YEAR_NOTE });
+    return notices;
+  }, [datasetId, cityLoad, birthYearDisabled]);
+
+  const jargonPanel = useMemo<JargonPanelState | null>(
+    () =>
+      csv && datasetId === 'csv'
+        ? {
+            entries: csv.headers.map((header) => ({ header, label: jargonLabels.labels[header] ?? { label: header } })),
+            status: jargonLabels.status,
+            source: jargonLabels.source,
+          }
+        : null,
+    [csv, datasetId, jargonLabels],
+  );
+  const handleCsvLoaded = useCallback((loaded: ParsedCsv) => {
+    setCsv(loaded);
+    setCsvHeader(null);
+    setDatasetId('csv');
+    setCsvOpen(false);
+  }, []);
+
+  const stripCsv: CsvStripState | null = csv
+    ? { fileName: csv.fileName, columns: csvColumns, activeHeader: activeCsvHeader }
+    : null;
 
   return (
     <main className="mx-auto flex min-h-screen max-w-[1600px] flex-col gap-3 p-3 lg:p-5">
@@ -498,24 +574,50 @@ export function App() {
         onEarthSeries={setEarthSeries}
         overlay={overlay}
         onOverlay={setOverlay}
-        birthYear={birthYear}
+        birthYear={shownBirthYear}
         onBirthYear={(raw) => setBirthYear(parseBirthYear(raw))}
+        birthYearDisabled={birthYearDisabled}
+        birthYearNote={birthYearDisabled ? NO_BIRTH_YEAR_NOTE : null}
         tier={tier}
         onTier={setTier}
+        csv={stripCsv}
+        onCsvHeader={setCsvHeader}
+        onUploadClick={() => setCsvOpen(true)}
       />
 
       {dataset ? (
         <ExplorerWorkspace
           dataset={dataset}
-          birthYear={birthYear}
+          birthYear={shownBirthYear}
           tier={tier}
           mode={mode}
           statusNotices={statusNotices}
+          jargon={jargonPanel}
           onModeChange={setMode}
         />
       ) : (
         <PendingCard failed={asteroidsFailed} onRetry={loadAsteroids} />
       )}
+
+      <CsvUploader
+        open={csvOpen}
+        onClose={() => setCsvOpen(false)}
+        onLoaded={handleCsvLoaded}
+        loaded={
+          csv
+            ? {
+                fileName: csv.fileName,
+                rows: csv.rows.length,
+                numericHeaders: csv.numericHeaders,
+                cleanedCount: csv.cleanedCount,
+                notices: csv.notices,
+              }
+            : null
+        }
+        columns={csvColumns}
+        activeHeader={activeCsvHeader}
+        onActiveHeader={setCsvHeader}
+      />
     </main>
   );
 }

@@ -148,7 +148,7 @@ function heroReadoutFor(
     const count = getSeries(dataset, 'approachesPerYear')?.points.reduce((sum, p) => sum + p.y, 0) ?? stats.n;
     return {
       value: new Intl.NumberFormat('en').format(Math.round(count)),
-      sub: `CLOSE APPROACHES · ${dataset.startYear}–${dataset.endYear}`,
+      sub: `Close approaches · ${dataset.startYear}–${dataset.endYear}`,
     };
   }
   const delta = stats.deltaSinceYear && !('error' in stats.deltaSinceYear) ? stats.deltaSinceYear : null;
@@ -157,13 +157,13 @@ function heroReadoutFor(
   const value = delta
     ? formatChange(delta.change, stats.unit)
     : formatChange(stats.last.y - stats.first.y, stats.unit);
-  const placeTag = dataset.place?.name ? dataset.place.name.split(',')[0].toUpperCase() : dataset.kind === 'earth-sun' ? (dataset.activeSeriesId === 'co2' ? 'MAUNA LOA' : 'GLOBAL') : dataset.kind === 'asteroids' ? 'PER YEAR' : 'CUSTOM';
+  const placeTag = dataset.place?.name ? dataset.place.name.split(',')[0] : dataset.kind === 'earth-sun' ? (dataset.activeSeriesId === 'co2' ? 'Mauna Loa' : 'Global') : dataset.kind === 'asteroids' ? 'Per year' : 'Custom';
   const spanTag =
     dataset.xUnit === 'index'
-      ? `ROWS ${from} → ${to}`
+      ? `Rows ${from}–${to}`
       : delta && birthYear !== null
-        ? `${placeTag} · ${delta.year} → ${to}`
-        : `${placeTag} · ${from} → ${to}`;
+        ? `${placeTag} · ${delta.year}–${to}`
+        : `${placeTag} · ${from}–${to}`;
   return { value, sub: spanTag };
 }
 
@@ -181,8 +181,8 @@ function BirthYearInput({
   return (
     <label
       title={disabled ? (note ?? undefined) : undefined}
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border bg-canvas/70 px-2.5 py-1.5 transition-colors ${
-        birthYear.error ? 'border-coral' : 'border-line focus-within:border-accent'
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-[10px] border bg-white/[0.03] px-2.5 py-1.5 transition-colors ${
+        birthYear.error ? 'border-coral' : 'border-line focus-within:border-line-strong'
       } ${disabled ? 'opacity-50' : ''}`}
     >
       <span className="whitespace-nowrap text-xs font-medium text-muted">
@@ -577,7 +577,7 @@ function ExplorerWorkspace({
             {/* Upper-Left Floating Dataset Card */}
             <div className="obs-panel pointer-events-auto w-full max-w-xs space-y-3 p-4">
               <div>
-                <p className="caption-label text-accent">{datasetEyebrow(dataset)}</p>
+                <p className="caption-label text-subtle">{datasetEyebrow(dataset)}</p>
                 <h1 className="heading-hero mt-1">
                   {dataset.title}
                 </h1>
@@ -617,16 +617,16 @@ function ExplorerWorkspace({
               )}
 
               {/* 2 clean KPI figures */}
-              <div className="grid grid-cols-2 gap-4 border-t border-line pt-3">
+              <div className="grid grid-cols-2 gap-3 border-t border-line pt-3">
                 <div>
-                  <p className="caption-label">{kpiDeltaLabel}</p>
-                  <p className="mt-1 font-mono text-base font-semibold text-accent tabular-nums">
+                  <p className="caption-label text-subtle">{kpiDeltaLabel}</p>
+                  <p className="mt-1 font-mono text-base font-semibold tracking-[-0.02em] text-ink tabular-nums">
                     {kpiDeltaValue}
                   </p>
                 </div>
                 <div>
-                  <p className="caption-label">Peak</p>
-                  <p className="mt-1 font-mono text-base font-semibold text-ink tabular-nums">
+                  <p className="caption-label text-subtle">Peak</p>
+                  <p className="mt-1 font-mono text-base font-semibold tracking-[-0.02em] text-ink tabular-nums">
                     {peakLabel}
                   </p>
                 </div>
@@ -645,13 +645,22 @@ function ExplorerWorkspace({
               className="obs-panel pointer-events-auto w-full p-4 sm:w-[320px]"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="caption-label">Summary</span>
+                <span className="caption-label text-subtle">Summary</span>
                 {explainer.status === 'enhancing' ? (
-                  <Badge tone="accent" className="animate-pulse">Enhancing…</Badge>
+                  <span className="inline-flex animate-pulse items-center gap-1.5 rounded-full border border-line bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] font-medium text-muted">
+                    <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+                    Enhancing…
+                  </span>
                 ) : explainer.source === 'ai' ? (
-                  <Badge tone="ok">AI · Gemini</Badge>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] font-medium text-muted">
+                    <span className="h-1.5 w-1.5 rounded-full bg-ok" aria-hidden="true" />
+                    AI · Gemini
+                  </span>
                 ) : (
-                  <Badge tone="solar">Offline template</Badge>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] font-medium text-muted">
+                    <span className="h-1.5 w-1.5 rounded-full bg-solar" aria-hidden="true" />
+                    Offline template
+                  </span>
                 )}
               </div>
 
@@ -672,17 +681,17 @@ function ExplorerWorkspace({
                 <button
                   type="button"
                   onClick={() => onOpenDrawer('brief')}
-                  className="obs-btn-ghost inline-flex items-center justify-center gap-1.5 text-xs"
+                  className="obs-btn-ghost inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs"
                 >
                   Open dossier
-                  <ArrowRight size={13} aria-hidden="true" />
+                  <ArrowRight size={13} strokeWidth={1.5} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenDrawer('ask')}
-                  className="obs-btn-ghost inline-flex items-center justify-center gap-1.5 text-xs"
+                  className="obs-btn-ghost inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs"
                 >
-                  <MessageSquare size={13} aria-hidden="true" />
+                  <MessageSquare size={13} strokeWidth={1.5} aria-hidden="true" />
                   Ask chart
                 </button>
               </div>
@@ -691,16 +700,16 @@ function ExplorerWorkspace({
 
           {/* Bottom Full-Width Solid Chart Dock (ZERO backdrop-filter over SVG chart) */}
           <div className="obs-chart-surface pointer-events-auto mx-3 mt-auto mb-3 px-4 py-3.5 lg:mx-5 lg:mb-4 lg:px-5">
-            <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:gap-6">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:gap-5">
               <div className="shrink-0 lg:w-[210px]">
-                <p className="font-mono text-3xl font-semibold leading-none tracking-tight text-ink tabular-nums lg:text-4xl">
+                <p className="font-mono text-3xl font-semibold leading-none tracking-[-0.03em] text-ink tabular-nums">
                   {hero.value}
                 </p>
-                <p className="caption-label mt-2 text-accent">{hero.sub}</p>
+                <p className="caption-label mt-2 text-subtle">{hero.sub}</p>
               </div>
 
               <div
-                className="relative h-[132px] min-w-0 flex-1 rounded-xl border border-line bg-canvas/55 px-1 pt-1"
+                className="relative h-[132px] min-w-0 flex-1 rounded-[10px] border border-line bg-[#090a0d]/70 px-1 pt-1"
                 title="Hover for exact values, or click Expand chart"
               >
                 <ChartCanvas
@@ -721,7 +730,7 @@ function ExplorerWorkspace({
                   }}
                   className="obs-btn-ghost inline-flex flex-1 items-center justify-center gap-1.5 text-xs"
                 >
-                  <Maximize2 size={13} aria-hidden="true" />
+                  <Maximize2 size={13} strokeWidth={1.5} aria-hidden="true" />
                   Expand chart
                 </button>
                 <button
@@ -729,7 +738,7 @@ function ExplorerWorkspace({
                   onClick={onOpenDrawStudio}
                   className="obs-btn-primary inline-flex flex-1 items-center justify-center gap-1.5 text-xs"
                 >
-                  <PencilLine size={13} aria-hidden="true" />
+                  <PencilLine size={13} strokeWidth={1.5} aria-hidden="true" />
                   Draw it first
                 </button>
               </div>
@@ -776,14 +785,14 @@ function ExplorerWorkspace({
                 <div
                   role="group"
                   aria-label="Chart mode"
-                  className="inline-flex items-center gap-0.5 rounded-xl border border-line bg-canvas/70 p-0.5"
+                  className="inline-flex items-center gap-0.5 rounded-full border border-line bg-white/[0.04] p-0.5"
                 >
                   <button
                     type="button"
                     aria-pressed={mode === 'explore'}
                     onClick={() => onModeChange('explore')}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                      mode === 'explore' ? 'bg-raised font-semibold text-ink' : 'text-muted hover:text-ink'
+                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                      mode === 'explore' ? 'bg-[#fafafa] text-[#090a0d]' : 'text-muted hover:text-white'
                     }`}
                   >
                     Explore
@@ -792,13 +801,13 @@ function ExplorerWorkspace({
                     type="button"
                     aria-pressed={mode === 'draw'}
                     onClick={() => onModeChange('draw')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
                       mode === 'draw'
-                        ? 'bg-accent text-[#081221]'
-                        : 'text-accent hover:bg-accent/15'
+                        ? 'bg-[#fafafa] text-[#090a0d]'
+                        : 'text-muted hover:text-white'
                     }`}
                   >
-                    <PencilLine size={13} aria-hidden="true" />
+                    <PencilLine size={13} strokeWidth={1.5} aria-hidden="true" />
                     Draw it first
                   </button>
                 </div>
@@ -853,7 +862,7 @@ function ExplorerWorkspace({
             )}
 
             {/* Main interactive SVG chart stage (zero blur, zero 3D transform) */}
-            <div className="mt-3 h-[clamp(340px,56vh,500px)] rounded-xl border border-line bg-canvas/70 p-1.5">
+            <div className="mt-3 h-[clamp(340px,56vh,500px)] rounded-[10px] border border-line bg-[#090a0d]/80 p-1.5">
               <ChartCanvas
                 dataset={dataset}
                 birthYear={birthYear.year}
@@ -864,7 +873,7 @@ function ExplorerWorkspace({
 
             {/* Draw It First controls */}
             {isDrawActive && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/30 bg-accent/10 px-3.5 py-2.5">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-line bg-white/[0.03] px-3.5 py-2.5">
                 <p className="text-xs text-ink/90">
                   {sketch.revealed
                     ? 'Reality revealed — hover anywhere to compare year by year.'
@@ -968,20 +977,20 @@ function ExplorerWorkspace({
 function PendingView({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
   return (
     <div className="pointer-events-auto relative z-10 flex flex-1 items-center justify-center p-6">
-      <div className="border border-white/15 bg-black/85 px-6 py-4 font-mono text-xs text-muted">
+      <div className="obs-panel px-6 py-4 font-mono text-xs text-muted">
         {failed ? (
           <div className="flex flex-wrap items-center gap-3">
             <span>Asteroid catalog could not be loaded.</span>
             <button
               type="button"
               onClick={onRetry}
-              className="bg-accent px-3 py-1 font-bold text-black uppercase"
+              className="obs-btn-primary px-3 py-1 text-xs"
             >
               Retry
             </button>
           </div>
         ) : (
-          <span>LOADING 7,727 RECORDED CLOSE APPROACHES…</span>
+          <span>Loading 7,727 recorded close approaches…</span>
         )}
       </div>
     </div>

@@ -203,6 +203,7 @@ const SUN_VERTEX = `
 const SUN_FRAG = `
   uniform float uTime;
   uniform float uBoost;
+  uniform float uOpacity;
   varying vec3 vNormal;
   varying vec3 vPos;
   varying vec3 vViewDir;
@@ -217,7 +218,7 @@ const SUN_FRAG = `
     vec3 col = mix(core, mid, smoothstep(0.25, 0.8, turb));
     col = mix(col, edge, pow(rim, 1.6));
     col += core * pow(rim, 4.0) * (0.65 + uBoost * 0.35);
-    gl_FragColor = vec4(col * (1.0 + uBoost * 0.2), 1.0);
+    gl_FragColor = vec4(col * (1.0 + uBoost * 0.2), uOpacity);
   }
 `;
 
@@ -1253,12 +1254,13 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     sunGroup.visible = false;
     scene.add(sunGroup);
 
-    const sunUniforms = { uTime: { value: 0 }, uBoost: { value: 0.4 } };
+    const sunUniforms = { uTime: { value: 0 }, uBoost: { value: 0.4 }, uOpacity: { value: 0 } };
     const sunGeo = new THREE.SphereGeometry(0.5, 40, 40);
     const sunMat = new THREE.ShaderMaterial({
       vertexShader: SUN_VERTEX,
       fragmentShader: SUN_FRAG,
       uniforms: sunUniforms,
+      transparent: true,
     });
     sunGroup.add(new THREE.Mesh(sunGeo, sunMat));
     createdGeos.push(sunGeo);
@@ -1305,7 +1307,8 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     const lunarRing = buildOrbitEllipse(2.15, 2.15, 0.28, -0.1, 0x9eb3d1, 0.48, true);
     asteroidGroup.add(lunarRing.obj);
     createdGeos.push(lunarRing.obj.geometry);
-    createdMats.push(lunarRing.obj.material as THREE.Material);
+    const lunarRingMat = lunarRing.obj.material as THREE.LineDashedMaterial;
+    createdMats.push(lunarRingMat);
 
     const asteroidSpecs = [
       { rx: 2.52, rz: 1.88, tiltX: 0.56, tiltZ: 0.34, color: 0xff7a7a, speed: 0.46, phase: 0.2 },
@@ -1314,14 +1317,19 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       { rx: 2.28, rz: 1.98, tiltX: -0.78, tiltZ: -0.35, color: 0x5cc8ff, speed: 0.31, phase: 1.4 },
     ];
     const asteroidDots: { mesh: THREE.Mesh; points: THREE.Vector3[]; speed: number; phase: number }[] = [];
+    const asteroidLineMats: THREE.LineBasicMaterial[] = [];
+    const asteroidDotMats: THREE.MeshBasicMaterial[] = [];
 
     for (const spec of asteroidSpecs) {
       const orb = buildOrbitEllipse(spec.rx, spec.rz, spec.tiltX, spec.tiltZ, spec.color, 0.65, false);
       asteroidGroup.add(orb.obj);
       createdGeos.push(orb.obj.geometry);
-      createdMats.push(orb.obj.material as THREE.Material);
+      const lineMat = orb.obj.material as THREE.LineBasicMaterial;
+      asteroidLineMats.push(lineMat);
+      createdMats.push(lineMat);
 
-      const dotMat = new THREE.MeshBasicMaterial({ color: spec.color });
+      const dotMat = new THREE.MeshBasicMaterial({ color: spec.color, transparent: true, opacity: 1 });
+      asteroidDotMats.push(dotMat);
       createdMats.push(dotMat);
       const dot = new THREE.Mesh(nodeGeo, dotMat);
       orb.obj.add(dot);
@@ -1419,6 +1427,21 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     let lastLat = propsRef.current.lat ?? DEFAULT_LAT;
     let lastLon = propsRef.current.lon ?? DEFAULT_LON;
 
+    // B1: Subtle real-time cursor parallax state
+    let mouseNormX = 0;
+    let mouseNormY = 0;
+    let smoothMouseX = 0;
+    let smoothMouseY = 0;
+
+    // B2: Choreographed dataset-switch camera pulse & layer cross-fade state
+    let prevMode: SpaceScene3DProps['mode'] = propsRef.current.mode;
+    let modePulseStartMs = -1;
+    const MODE_PULSE_MS = 650;
+    let sunFade = propsRef.current.mode === 'earth-sun' && !propsRef.current.horizonMode ? 1 : 0;
+    let windFade = sunFade > 0 && propsRef.current.sunspotsActive ? 1 : 0;
+    let asteroidFade = propsRef.current.mode === 'asteroids' ? 1 : 0;
+    let csvFade = propsRef.current.mode === 'csv' ? 1 : 0;
+
     const syncCityFocus = () => {
       const lat = propsRef.current.lat ?? DEFAULT_LAT;
       const lon = propsRef.current.lon ?? DEFAULT_LON;
@@ -1472,6 +1495,11 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      // B1: Update normalized cursor coordinates every move for silky parallax
+      if (window.innerWidth > 0 && window.innerHeight > 0) {
+        mouseNormX = THREE.MathUtils.clamp(e.clientX / window.innerWidth - 0.5, -0.5, 0.5);
+        mouseNormY = THREE.MathUtils.clamp(e.clientY / window.innerHeight - 0.5, -0.5, 0.5);
+      }
       if (propsRef.current.horizonMode || introRunning) {
         hoverRing.visible = false;
         if (cursorHudRef.current) cursorHudRef.current.style.opacity = '0';
@@ -1882,14 +1910,34 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       stars.visible = true;
 
       // ─── Standard Observatory / Studio Mode ───
+      if (p.mode !== prevMode) {
+        prevMode = p.mode;
+        if (!instant && !prefersReduced) {
+          modePulseStartMs = nowMs;
+        }
+      }
+
       reticleGroup.visible = p.mode === 'city';
       sat.group.visible = p.mode === 'city' || p.mode === 'asteroids';
       satOrbit.obj.visible = p.mode === 'city' || p.mode === 'asteroids';
       ambientOrbit.obj.visible = p.mode !== 'asteroids';
-      sunGroup.visible = p.mode === 'earth-sun' && !p.horizonMode;
-      solarWind.visible = p.mode === 'earth-sun' && Boolean(p.sunspotsActive) && !p.horizonMode;
-      asteroidGroup.visible = p.mode === 'asteroids';
-      csvGroup.visible = p.mode === 'csv';
+
+      // B2: Smooth cross-fade for dataset-specific 3D layers
+      const fadeRate = instant || prefersReduced ? 1 : Math.min(1, dt * 4.8);
+      const sunTarget = p.mode === 'earth-sun' && !p.horizonMode ? 1 : 0;
+      const windTarget = sunTarget > 0 && Boolean(p.sunspotsActive) ? 1 : 0;
+      const asteroidTarget = p.mode === 'asteroids' ? 1 : 0;
+      const csvTarget = p.mode === 'csv' ? 1 : 0;
+
+      sunFade = THREE.MathUtils.lerp(sunFade, sunTarget, fadeRate);
+      windFade = THREE.MathUtils.lerp(windFade, windTarget, fadeRate);
+      asteroidFade = THREE.MathUtils.lerp(asteroidFade, asteroidTarget, fadeRate);
+      csvFade = THREE.MathUtils.lerp(csvFade, csvTarget, fadeRate);
+
+      sunGroup.visible = sunFade > 0.01;
+      solarWind.visible = windFade > 0.01;
+      asteroidGroup.visible = asteroidFade > 0.01;
+      csvGroup.visible = csvFade > 0.01;
 
       const targetAtm =
         p.mode === 'earth-sun'
@@ -1905,13 +1953,16 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       if (sunGroup.visible) {
         sunUniforms.uTime.value = elapsed;
         sunUniforms.uBoost.value = p.sunspotsActive ? 1.0 : 0.35;
+        sunUniforms.uOpacity.value = sunFade;
+        sunMat.depthWrite = sunFade > 0.5;
         const baseScale = p.sunspotsActive ? 3.3 : 2.4;
         const pulse = prefersReduced ? 0 : Math.sin(elapsed * 2.2) * 0.14;
         sunGlow.scale.set(baseScale + pulse, baseScale + pulse, 1);
-        sunGlowMat.opacity = p.sunspotsActive ? 0.96 : 0.72;
+        sunGlowMat.opacity = (p.sunspotsActive ? 0.96 : 0.72) * sunFade;
       }
 
       if (solarWind.visible) {
+        windMat.opacity = 0.72 * windFade;
         const wArr = windGeo.attributes.position.array as Float32Array;
         for (let i = 0; i < windCount; i++) {
           windPhase[i] = (windPhase[i] + dt * (0.28 + (i % 7) * 0.03)) % 1;
@@ -1935,9 +1986,34 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       haloUniforms.uCenter.value.copy(earthGroup.position);
       haloUniforms.uRadius.value = EARTH_RADIUS * earthGroup.scale.x;
 
-      const goalZ = p.horizonMode ? 5.2 : targetZoomRef.current;
+      // B2: Choreographed 650ms camera zoom breath on dataset switch
+      let pulseOffset = 0;
+      if (modePulseStartMs >= 0 && !p.horizonMode && !introRunning && !prefersReduced) {
+        const pt = (nowMs - modePulseStartMs) / MODE_PULSE_MS;
+        if (pt >= 1) {
+          modePulseStartMs = -1;
+        } else if (pt < 0.5) {
+          pulseOffset = easeOutCubic(pt / 0.5) * 0.55;
+        } else {
+          pulseOffset = (1 - easeInOutCubic((pt - 0.5) / 0.5)) * 0.55;
+        }
+      }
+
+      const goalZ = (p.horizonMode ? 5.2 : targetZoomRef.current) + pulseOffset;
       camera.position.z = instant ? goalZ : camera.position.z + (goalZ - camera.position.z) * 0.09;
-      camera.position.y = THREE.MathUtils.lerp(camera.position.y, 0, lerp);
+
+      // B1: Subtle real-time cursor parallax when idle in Observatory mode
+      if (!isDragging && !introRunning && !p.horizonMode && !prefersReduced) {
+        smoothMouseX += (mouseNormX - smoothMouseX) * 0.04;
+        smoothMouseY += (mouseNormY - smoothMouseY) * 0.04;
+        camera.position.x = smoothMouseX * 0.35;
+        camera.position.y = -smoothMouseY * 0.22;
+      } else {
+        smoothMouseX += (0 - smoothMouseX) * 0.06;
+        smoothMouseY += (0 - smoothMouseY) * 0.06;
+        camera.position.x = THREE.MathUtils.lerp(camera.position.x, 0, lerp);
+        camera.position.y = THREE.MathUtils.lerp(camera.position.y, 0, lerp);
+      }
       camera.lookAt(0, 0, 0);
 
       if (!isDragging && !instant) {
@@ -1983,6 +2059,9 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       }
 
       if (asteroidGroup.visible) {
+        lunarRingMat.opacity = 0.48 * asteroidFade;
+        for (const lm of asteroidLineMats) lm.opacity = 0.65 * asteroidFade;
+        for (const dm of asteroidDotMats) dm.opacity = asteroidFade;
         for (const orb of asteroidDots) {
           const idx = Math.floor((((elapsed * orb.speed + orb.phase) % (Math.PI * 2)) / (Math.PI * 2)) * orb.points.length);
           orb.mesh.position.copy(orb.points[Math.abs(idx) % orb.points.length]);
@@ -1990,8 +2069,9 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         if (!instant && !prefersReduced) asteroidGroup.rotation.y += dt * 0.025;
       }
 
-      if (csvGroup.visible && !instant && !prefersReduced) {
-        wireMesh.rotation.y -= dt * 0.09;
+      if (csvGroup.visible) {
+        wireMat.opacity = 0.16 * csvFade;
+        if (!instant && !prefersReduced) wireMesh.rotation.y -= dt * 0.09;
       }
 
       if (!instant && !prefersReduced) {
@@ -2079,7 +2159,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         }`}
       />
 
-      {/* 3D-to-2D Projected City Callout Leader Line (clean OrbitWatch style, hidden <768px) */}
+      {/* 3D-to-2D Projected City Callout Leader Line (clean unslopped callout, hidden <768px) */}
       <div
         ref={leaderRef}
         aria-hidden="true"
@@ -2087,15 +2167,15 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         style={{ opacity: 0, willChange: 'transform, opacity' }}
       >
         <div className="relative">
-          <span className="absolute -top-1 -left-1 h-2 w-2 rounded-full border border-accent bg-surface" />
+          <span className="absolute -top-1 -left-1 h-2 w-2 rounded-full border border-white/60 bg-surface" />
           <svg width="52" height="24" viewBox="0 0 52 24" className="absolute -top-6 left-0 overflow-visible">
-            <polyline points="0,24 16,4 52,4" fill="none" stroke="rgba(92,200,255,0.7)" strokeWidth="1" />
+            <polyline points="0,24 16,4 52,4" fill="none" stroke="rgba(255,255,255,0.32)" strokeWidth="1" />
           </svg>
-          <div className="obs-panel absolute -top-10 left-[52px] rounded-lg px-2.5 py-1 whitespace-nowrap">
+          <div className="obs-panel absolute -top-10 left-[52px] rounded-[10px] px-2.5 py-1 whitespace-nowrap">
             <span ref={leaderNameRef} className="block text-xs font-semibold text-ink">
               {(props.cityName ?? 'Mumbai').split(',')[0]}
             </span>
-            <span ref={leaderMetaRef} className="block font-mono text-[10px] text-accent tabular-nums">
+            <span ref={leaderMetaRef} className="block font-mono text-[10px] text-subtle tabular-nums">
               {fmtCoordPair(props.lat ?? DEFAULT_LAT, props.lon ?? DEFAULT_LON)}
               {props.cityDelta ? ` · ${props.cityDelta}` : ''}
             </span>
@@ -2103,11 +2183,11 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         </div>
       </div>
 
-      {/* Live hover cursor coordinate readout (clean .obs-panel, zero red border) */}
+      {/* Live hover cursor coordinate readout */}
       <div
         ref={cursorHudRef}
         aria-hidden="true"
-        className="obs-panel pointer-events-none fixed bottom-[184px] left-5 z-20 hidden rounded-lg px-3 py-1.5 font-mono text-xs text-accent transition-opacity duration-150 lg:block"
+        className="obs-panel pointer-events-none fixed bottom-[184px] left-5 z-20 hidden rounded-[10px] px-3 py-1.5 font-mono text-xs text-muted transition-opacity duration-150 lg:block"
         style={{ opacity: 0 }}
       >
         <span ref={cursorTextRef}>--</span>
@@ -2116,24 +2196,24 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       {/* Floating Zoom Micro-Controls (Observatory mode only) */}
       {!props.horizonMode && !props.introActive && (
         <div className="pointer-events-auto fixed right-4 bottom-[180px] z-20 hidden flex-col items-end gap-1.5 sm:flex lg:right-5 lg:bottom-[184px]">
-          <div className="obs-panel flex items-center divide-x divide-line rounded-lg">
+          <div className="obs-panel flex items-center divide-x divide-line rounded-full">
             <button
               type="button"
               onClick={() => adjustZoom(-0.7)}
               aria-label="Zoom in"
               title="Zoom in"
-              className="p-2 text-muted transition-colors hover:text-accent"
+              className="p-2 text-muted transition-colors hover:text-ink"
             >
-              <Plus size={13} aria-hidden="true" />
+              <Plus size={13} strokeWidth={1.5} aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={() => adjustZoom(0.7)}
               aria-label="Zoom out"
               title="Zoom out"
-              className="p-2 text-muted transition-colors hover:text-accent"
+              className="p-2 text-muted transition-colors hover:text-ink"
             >
-              <Minus size={13} aria-hidden="true" />
+              <Minus size={13} strokeWidth={1.5} aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -2142,10 +2222,10 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
               title="Reset zoom"
               className="p-2 text-muted transition-colors hover:text-ink"
             >
-              <RotateCcw size={12} aria-hidden="true" />
+              <RotateCcw size={12} strokeWidth={1.5} aria-hidden="true" />
             </button>
           </div>
-          <p className="pointer-events-none caption-label text-[11px]">
+          <p className="pointer-events-none caption-label text-[11px] text-subtle">
             Drag to orbit · Scroll to zoom · Click globe
           </p>
         </div>

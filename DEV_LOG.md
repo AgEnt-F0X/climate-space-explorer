@@ -578,3 +578,21 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - `npx vitest run --reporter=dot` → **140 passed / 140** (11 files, 4.48 s).
 - `npm run build` → OK (`index` `407.09 kB` / `132.53 kB` gzip, CSS `42.89 kB` / `8.37 kB` gzip; lazy `SpaceScene3D` `587.33 kB` / `149.96 kB` gzip, `asteroids-cad` `306.79 kB` / `96.37 kB` gzip, `csvImport` `25.38 kB` / `9.80 kB` gzip, `sample-messy` `1.88 kB` / `0.92 kB` gzip).
 - Zero frozen-file edits. No browser automation run.
+
+---
+
+## Phase 12 — Unslop Obsidian UI & Choreographed 3D Polish (`main`)
+
+**Commit:** `feat(ui): apply unslop neutral obsidian design system and choreographed 3D motion`
+
+### Built
+- **Neutral obsidian tokens & surfaces (`src/index.css`):** Replaced blue-tinted glass with neutral obsidian (`#090a0d` canvas, `#111318` surface, `#181b22` raised), `1px` `rgba(255,255,255,0.08)` hairlines with subtle top-edge specular light, dataset-reactive radial backdrop morph (`1s`), glass pill `.obs-nav`, solid `.obs-chart-surface` (zero blur/3D transforms), crisp off-white `.obs-btn-primary` with spring hover, monochrome `.obs-btn-ghost`.
+- **UI & chart unslop (`ControlStrip.tsx`, `primitives.tsx`, `App.tsx`, `IntelligencePanel.tsx`, `Axes.tsx`, `LineChart.tsx`):** Floating pill top rail with `#fafafa`/`#090a0d` active pills, `1.5px` stroke monochrome icons, quiet `● AI · Gemini` status pill with `6px` dot, nested `16px → 10px` radii, sentence-case telemetry labels, quiet `0.04`/`0.05` gridlines, `11px` `#71717a` mono ticks, clean `2px` data stroke (`0.16 → 0` fill, drop-shadow removed).
+- **Choreographed 3D motion (`SpaceScene3D.tsx`):** Added subtle idle cursor parallax (`lerp 0.04`, `±0.35`/`±0.22` camera offset, respects drag/horizon/intro/reduced-motion), `650ms` dataset-switch camera zoom breath (`+0.55` eased bump), smooth cross-fades across `sunGroup`, `solarWind`, `asteroidGroup`, and `csvGroup`, and neutral obsidian callout/zoom controls.
+
+### Verified
+- `node ./node_modules/typescript/bin/tsc --noEmit` → clean.
+- `npx vitest run --reporter=dot` → **140 passed / 140** (11 files, 3.44 s).
+- `npm run build` → OK (`index` `407.75 kB` / `132.49 kB` gzip, CSS `42.27 kB` / `8.30 kB` gzip; lazy `SpaceScene3D` `588.58 kB` / `150.41 kB` gzip, `asteroids-cad` `306.79 kB` / `96.37 kB` gzip, `csvImport` `25.38 kB` / `9.80 kB` gzip).
+- Zero frozen-file edits. No browser automation run.
+

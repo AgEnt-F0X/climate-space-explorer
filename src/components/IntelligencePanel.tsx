@@ -102,7 +102,7 @@ export function IntelligencePanel({
   return (
     <div className="pointer-events-auto fixed inset-0 z-30 flex justify-end">
       <div
-        className="absolute inset-0 bg-[#050b16]/60 backdrop-blur-[2px]"
+        className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
         aria-hidden="true"
         onClick={onClose}
       />
@@ -114,10 +114,10 @@ export function IntelligencePanel({
         className="obs-panel relative flex h-full w-full flex-col rounded-none border-y-0 border-r-0 sm:w-[440px] sm:rounded-l-2xl"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-line px-5 py-4">
+        <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
           <div>
-            <p className="caption-label text-accent">Observatory dossier</p>
-            <h2 className="mt-0.5 text-base font-semibold text-ink">
+            <p className="caption-label text-subtle">Observatory dossier</p>
+            <h2 className="mt-0.5 text-base font-semibold tracking-tight text-ink">
               {visibleDataset.title}
             </h2>
           </div>
@@ -125,14 +125,14 @@ export function IntelligencePanel({
             type="button"
             aria-label="Close dossier"
             onClick={onClose}
-            className="rounded-lg border border-line p-1.5 text-muted transition-colors hover:border-line-strong hover:text-ink"
+            className="rounded-lg border border-line bg-white/[0.03] p-1.5 text-muted transition-colors hover:border-line-strong hover:text-ink"
           >
-            <X size={16} aria-hidden="true" />
+            <X size={16} strokeWidth={1.5} aria-hidden="true" />
           </button>
         </div>
 
         {/* Clean 3-tab bar */}
-        <div role="tablist" aria-label="Dossier sections" className="grid grid-cols-3 border-b border-line bg-canvas/45 p-1.5 gap-1">
+        <div role="tablist" aria-label="Dossier sections" className="grid grid-cols-3 gap-1 border-b border-line bg-white/[0.02] p-1.5">
           {TABS.map((item) => {
             const active = item.id === tab;
             return (
@@ -142,10 +142,10 @@ export function IntelligencePanel({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onTabChange(item.id)}
-                className={`rounded-lg py-2 text-xs font-medium transition-colors ${
+                className={`rounded-full py-1.5 text-xs font-medium transition-colors ${
                   active
-                    ? 'bg-raised font-semibold text-ink'
-                    : 'text-muted hover:text-ink'
+                    ? 'bg-[#fafafa] text-[#090a0d]'
+                    : 'text-muted hover:text-white'
                 }`}
               >
                 {item.label}
@@ -197,8 +197,8 @@ export function IntelligencePanel({
                     .slice(0, -1)
                     .reverse()
                     .map((entry, idx) => (
-                      <div key={idx} className="rounded-xl border border-line bg-canvas/55 p-3 text-xs">
-                        <p className="font-mono text-[11px] font-medium text-accent">{entry.question}</p>
+                      <div key={idx} className="rounded-[10px] border border-line bg-white/[0.03] p-3 text-xs">
+                        <p className="font-mono text-[11px] font-medium text-ink">{entry.question}</p>
                         <p className="mt-1 leading-5 text-muted">{entry.answer}</p>
                       </div>
                     ))}
@@ -222,7 +222,7 @@ export function IntelligencePanel({
         </div>
 
         {/* Footer */}
-        <div className="border-t border-line bg-canvas/45 px-5 py-2.5 font-mono text-[11px] text-muted">
+        <div className="border-t border-line bg-white/[0.02] px-4 py-2.5 font-mono text-[11px] text-subtle">
           {visibleDataset.xUnit === 'index'
             ? `Rows ${visibleDataset.startYear}–${windowEnd} · Verified locally`
             : `${visibleDataset.startYear}–${windowEnd} · Verified locally`}

@@ -11,7 +11,7 @@ interface Props {
   compact?: boolean;
 }
 
-const TICK_FONT = 10.5;
+const TICK_FONT = 11;
 
 /**
  * Hairline grid, monospace ticks and axis labels. Memoized: only re-renders when scales change.
@@ -34,15 +34,15 @@ export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel =
             y1={yLeft(tick)}
             y2={yLeft(tick)}
             stroke="#ffffff"
-            strokeOpacity={compact ? 0.06 : 0.08}
+            strokeOpacity={compact ? 0.04 : 0.05}
           />
           <text
             x={plot.x - 6}
             y={yLeft(tick)}
             textAnchor="end"
             dominantBaseline="middle"
-            fontSize={compact ? 9.5 : TICK_FONT}
-            fill="#64748b"
+            fontSize={compact ? 10 : TICK_FONT}
+            fill="#71717a"
             className="font-mono"
           >
             {formatY(tick)}
@@ -56,8 +56,8 @@ export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel =
           x={x(tick)}
           y={bottom + (compact ? 14 : 18)}
           textAnchor="middle"
-          fontSize={compact ? 9.5 : TICK_FONT}
-          fill="#64748b"
+          fontSize={compact ? 10 : TICK_FONT}
+          fill="#71717a"
           className="font-mono"
         >
           {formatX(tick)}
@@ -65,15 +65,15 @@ export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel =
       ))}
 
       {/* Hairline axis lines */}
-      <line x1={plot.x} x2={plot.x + plot.w} y1={bottom} y2={bottom} stroke="rgba(255,255,255,0.18)" />
-      <line x1={plot.x} x2={plot.x} y1={plot.y - (compact ? 0 : 6)} y2={bottom} stroke="rgba(255,255,255,0.18)" />
+      <line x1={plot.x} x2={plot.x + plot.w} y1={bottom} y2={bottom} stroke="rgba(255,255,255,0.1)" />
+      <line x1={plot.x} x2={plot.x} y1={plot.y - (compact ? 0 : 6)} y2={bottom} stroke="rgba(255,255,255,0.1)" />
 
       {!compact && (
         <>
-          <text x={plot.x} y={plot.y - 32} fontSize={10} fill="#94a3b8" className="font-mono uppercase tracking-wider">
+          <text x={plot.x} y={plot.y - 32} fontSize={11} fill="#a1a1aa" className="font-mono">
             {leftLabel}
           </text>
-          <text x={plot.x + plot.w} y={height - 4} textAnchor="end" fontSize={10} fill="#64748b" className="font-mono uppercase tracking-wider">
+          <text x={plot.x + plot.w} y={height - 4} textAnchor="end" fontSize={11} fill="#71717a" className="font-mono">
             {xLabel}
           </text>
         </>
@@ -87,14 +87,14 @@ export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel =
             y={yRight(tick)}
             textAnchor="start"
             dominantBaseline="middle"
-            fontSize={compact ? 9.5 : TICK_FONT}
+            fontSize={compact ? 10 : TICK_FONT}
             className="fill-solar font-mono"
           >
             {yRight.tickFormat(compact ? 3 : 5, undefined)(tick)}
           </text>
         ))}
       {!compact && yRight && rightLabel && (
-        <text x={plot.x + plot.w} y={plot.y - 32} textAnchor="end" fontSize={10} className="fill-solar font-mono uppercase tracking-wider">
+        <text x={plot.x + plot.w} y={plot.y - 32} textAnchor="end" fontSize={11} className="fill-solar font-mono">
           {rightLabel}
         </text>
       )}

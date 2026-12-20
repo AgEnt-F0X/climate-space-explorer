@@ -37,8 +37,8 @@ export const LineChart = memo(function LineChart({ series, overlaySeries, scales
           <rect x={plot.x} y={plot.y - 6} width={clipWidth} height={plot.h + 6} />
         </clipPath>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={series.meta.color} stopOpacity={0.28} />
-          <stop offset="70%" stopColor={series.meta.color} stopOpacity={0.05} />
+          <stop offset="0%" stopColor={series.meta.color} stopOpacity={0.16} />
+          <stop offset="70%" stopColor={series.meta.color} stopOpacity={0.04} />
           <stop offset="100%" stopColor={series.meta.color} stopOpacity={0} />
         </linearGradient>
       </defs>
@@ -62,10 +62,9 @@ export const LineChart = memo(function LineChart({ series, overlaySeries, scales
           d={line}
           fill="none"
           stroke={series.meta.color}
-          strokeWidth={2.25}
+          strokeWidth={2}
           strokeLinejoin="round"
           strokeLinecap="round"
-          style={{ filter: `drop-shadow(0 0 5px ${series.meta.color})` }}
         />
       )}
 
@@ -75,7 +74,7 @@ export const LineChart = memo(function LineChart({ series, overlaySeries, scales
           cy={yLeft(last.y)}
           r={3.5}
           fill={series.meta.color}
-          stroke="#000000"
+          stroke="#0e1015"
           strokeWidth={2}
         />
       )}

@@ -3,11 +3,11 @@ import type { ReactNode } from 'react';
 export type BadgeTone = 'neutral' | 'accent' | 'solar' | 'coral' | 'ok';
 
 const TONE: Record<BadgeTone, string> = {
-  neutral: 'border-line bg-raised/70 text-muted',
-  accent: 'border-accent/40 bg-accent/12 text-accent',
-  solar: 'border-solar/40 bg-solar/12 text-solar',
-  coral: 'border-coral/40 bg-coral/12 text-coral',
-  ok: 'border-ok/40 bg-ok/12 text-ok',
+  neutral: 'border-line bg-white/[0.04] text-muted',
+  accent: 'border-line bg-white/[0.04] text-accent',
+  solar: 'border-line bg-white/[0.04] text-solar',
+  coral: 'border-line bg-white/[0.04] text-coral',
+  ok: 'border-line bg-white/[0.04] text-ink',
 };
 
 export function Badge({
@@ -48,7 +48,7 @@ interface SegmentedProps<T extends string> {
   className?: string;
 }
 
-/** Clean OrbitWatch segmented control (nested rounded-lg inside rounded-xl). */
+/** Unslopped pill segmented control (rounded-full nested inside rounded-full). */
 export function Segmented<T extends string>({
   value,
   options,
@@ -62,7 +62,7 @@ export function Segmented<T extends string>({
     <div
       role="group"
       aria-label={ariaLabel}
-      className={`inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-line bg-canvas/70 ${dense ? 'p-0.5' : 'p-1'} ${className}`}
+      className={`inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full border border-line bg-white/[0.04] ${dense ? 'p-0.5' : 'p-1'} ${className}`}
     >
       {options.map((option) => {
         const selected = option.value === value;
@@ -74,12 +74,12 @@ export function Segmented<T extends string>({
             disabled={option.disabled}
             title={option.disabled ? 'Arrives in a later build' : option.hint}
             onClick={() => onChange(option.value)}
-            className={`whitespace-nowrap rounded-lg transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-45 ${
+            className={`whitespace-nowrap rounded-full transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-45 ${
               size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-sm'
             } ${
               selected
-                ? 'bg-accent font-semibold text-[#081221]'
-                : 'font-medium text-muted hover:bg-raised hover:text-ink'
+                ? 'bg-[#fafafa] font-medium text-[#090a0d]'
+                : 'font-medium text-muted hover:text-white'
             }`}
           >
             {option.label}
@@ -103,10 +103,10 @@ export function Toggle({ checked, onChange, label }: ToggleProps) {
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+      className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1.5 text-xs font-medium transition-colors ${
         checked
-          ? 'border-solar/50 bg-solar/12 text-solar'
-          : 'border-line bg-canvas/60 text-muted hover:border-line-strong hover:text-ink'
+          ? 'border-line-strong bg-white/[0.08] text-ink'
+          : 'border-line bg-white/[0.03] text-muted hover:border-line-strong hover:text-ink'
       }`}
     >
       <span

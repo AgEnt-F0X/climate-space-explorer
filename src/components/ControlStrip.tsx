@@ -63,12 +63,12 @@ export function ControlStrip({
   ];
 
   return (
-    <header className="obs-nav pointer-events-auto relative z-20 mx-3 mt-3 px-3.5 py-2.5 lg:mx-5 lg:mt-4 lg:flex lg:h-14 lg:items-center lg:justify-between lg:px-5 lg:py-0">
+    <header className="obs-nav pointer-events-auto relative z-20 mx-3 mt-3 rounded-2xl px-4 py-2 lg:mx-5 lg:mt-4 lg:flex lg:h-12 lg:items-center lg:justify-between lg:rounded-full lg:px-4 lg:py-0">
       {/* Mobile layout (< lg) */}
-      <div className="flex flex-col gap-2.5 lg:hidden">
+      <div className="flex flex-col gap-2 lg:hidden">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+            <span className="h-1.5 w-1.5 rounded-full bg-ink" aria-hidden="true" />
             <span className="text-sm font-semibold tracking-tight text-ink">Climate × Space</span>
           </div>
           <div className="flex items-center gap-1.5">
@@ -77,25 +77,25 @@ export function ControlStrip({
               onClick={onToggleSound}
               aria-pressed={soundOn}
               aria-label={soundOn ? 'Mute telemetry sound' : 'Enable telemetry sound'}
-              className={`rounded-lg border p-1.5 transition-colors ${
-                soundOn ? 'border-accent/50 bg-accent/10 text-accent' : 'border-line text-muted'
+              className={`obs-btn-ghost p-1.5 ${
+                soundOn ? 'border-line-strong text-ink' : 'text-muted'
               }`}
             >
-              {soundOn ? <Volume2 size={13} aria-hidden="true" /> : <VolumeX size={13} aria-hidden="true" />}
+              {soundOn ? <Volume2 size={13} strokeWidth={1.5} aria-hidden="true" /> : <VolumeX size={13} strokeWidth={1.5} aria-hidden="true" />}
             </button>
             <button
               type="button"
               onClick={onUploadClick}
               aria-haspopup="dialog"
-              className="obs-btn-ghost inline-flex shrink-0 items-center gap-1.5 px-2.5 py-1 text-xs"
+              className="obs-btn-ghost inline-flex shrink-0 items-center gap-1.5 px-3 py-1 text-xs"
             >
-              <Upload size={12} aria-hidden="true" />
+              <Upload size={12} strokeWidth={1.5} aria-hidden="true" />
               Upload
             </button>
           </div>
         </div>
 
-        <nav aria-label="Dataset" className="flex items-center gap-2 overflow-x-auto">
+        <nav aria-label="Dataset" className="flex items-center gap-1 overflow-x-auto">
           {navItems.map((item) => {
             const active = item.value === datasetId;
             return (
@@ -105,8 +105,8 @@ export function ControlStrip({
                 aria-pressed={active}
                 title={item.title}
                 onClick={() => onDatasetId(item.value)}
-                className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-xs transition-colors ${
-                  active ? 'bg-raised font-semibold text-ink' : 'font-medium text-muted hover:text-ink'
+                className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                  active ? 'bg-[#fafafa] text-[#090a0d]' : 'text-muted hover:text-white'
                 }`}
               >
                 {item.short}
@@ -116,9 +116,9 @@ export function ControlStrip({
           <button
             type="button"
             onClick={onReplayLaunch}
-            className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-xs font-medium text-muted hover:text-accent"
+            className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium text-muted hover:text-white"
           >
-            <RotateCw size={11} aria-hidden="true" />
+            <RotateCw size={11} strokeWidth={1.5} aria-hidden="true" />
             Replay
           </button>
         </nav>
@@ -134,26 +134,26 @@ export function ControlStrip({
         />
       </div>
 
-      {/* Desktop layout (lg+): sleek floating bar */}
-      <div className="hidden w-full items-center justify-between gap-4 lg:flex">
-        {/* Left: Clean identity + subtle cyan dot */}
+      {/* Desktop layout (lg+): sleek floating pill rail */}
+      <div className="hidden w-full items-center justify-between gap-3 lg:flex">
+        {/* Left: Clean identity + subtle monochrome replay pill */}
         <div className="flex shrink-0 items-center gap-2.5">
-          <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
-          <span className="text-[15px] font-semibold tracking-tight text-ink">Climate × Space</span>
+          <span className="h-1.5 w-1.5 rounded-full bg-ink" aria-hidden="true" />
+          <span className="text-sm font-semibold tracking-tight text-ink">Climate × Space</span>
           <button
             type="button"
             onClick={onReplayLaunch}
             title="Replay Earth-to-space launch sequence"
-            className="ml-1 inline-flex items-center gap-1.5 rounded-lg border border-line bg-canvas/50 px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:border-accent/50 hover:text-accent"
+            className="obs-btn-ghost ml-1 inline-flex items-center gap-1.5 px-3 py-1 text-xs text-muted hover:text-ink"
           >
-            <RotateCw size={12} aria-hidden="true" />
+            <RotateCw size={12} strokeWidth={1.5} aria-hidden="true" />
             Replay launch
           </button>
         </div>
 
-        {/* Center: Clean sentence-case nav tabs + Upload CSV */}
+        {/* Center: Crisp pill dataset tabs + Upload CSV */}
         <div className="flex items-center gap-2">
-          <nav aria-label="Dataset" className="flex items-center gap-1 rounded-xl border border-line bg-canvas/55 p-0.5">
+          <nav aria-label="Dataset" className="flex items-center gap-0.5 rounded-full border border-line bg-white/[0.04] p-0.5">
             {navItems.map((item) => {
               const active = item.value === datasetId;
               return (
@@ -163,10 +163,10 @@ export function ControlStrip({
                   aria-pressed={active}
                   title={item.title}
                   onClick={() => onDatasetId(item.value)}
-                  className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
                     active
-                      ? 'bg-raised font-semibold text-ink'
-                      : 'font-medium text-muted hover:text-ink'
+                      ? 'bg-[#fafafa] text-[#090a0d]'
+                      : 'text-muted hover:text-white'
                   }`}
                 >
                   {item.label}
@@ -180,9 +180,9 @@ export function ControlStrip({
             onClick={onUploadClick}
             aria-haspopup="dialog"
             title="Upload your own CSV file"
-            className="obs-btn-ghost inline-flex shrink-0 items-center gap-1.5 py-1.5 text-xs"
+            className="obs-btn-ghost inline-flex shrink-0 items-center gap-1.5 px-3 py-1 text-xs"
           >
-            <Upload size={13} aria-hidden="true" />
+            <Upload size={12} strokeWidth={1.5} aria-hidden="true" />
             Upload CSV
           </button>
         </div>
@@ -194,13 +194,11 @@ export function ControlStrip({
             onClick={onToggleSound}
             aria-pressed={soundOn}
             title="Toggle synthesized telemetry sound (default off)"
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-              soundOn
-                ? 'border-accent/50 bg-accent/12 text-accent'
-                : 'border-line bg-canvas/55 text-muted hover:border-line-strong hover:text-ink'
+            className={`obs-btn-ghost inline-flex items-center gap-1.5 px-3 py-1 text-xs ${
+              soundOn ? 'border-line-strong text-ink' : 'text-muted hover:text-ink'
             }`}
           >
-            {soundOn ? <Volume2 size={13} aria-hidden="true" /> : <VolumeX size={13} aria-hidden="true" />}
+            {soundOn ? <Volume2 size={12} strokeWidth={1.5} aria-hidden="true" /> : <VolumeX size={12} strokeWidth={1.5} aria-hidden="true" />}
             {soundOn ? 'Sound on' : 'Sound off'}
           </button>
 

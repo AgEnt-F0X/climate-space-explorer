@@ -671,7 +671,7 @@ function ExplorerWorkspace({
                 ) : (
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] font-medium text-muted">
                     <span className="h-1.5 w-1.5 rounded-full bg-solar" aria-hidden="true" />
-                    Offline template
+                    Work in progress
                   </span>
                 )}
               </div>
@@ -713,6 +713,7 @@ function ExplorerWorkspace({
           {/* Bottom Full-Width Solid Chart Dock (ZERO backdrop-filter over SVG chart) */}
           <div
             data-hud-obstacle
+            data-hud-chart-dock
             className={`obs-chart-surface hud-enter pointer-events-auto mx-3 mt-auto mb-3 overflow-visible px-4 py-3.5 lg:mx-5 lg:mb-4 lg:px-5 ${
               hudRevealed ? 'translate-y-0 opacity-100' : 'translate-y-3.5 opacity-0'
             }`}

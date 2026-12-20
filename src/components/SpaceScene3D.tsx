@@ -349,6 +349,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
   const leaderMetaRef = useRef<HTMLSpanElement>(null);
   const cursorHudRef = useRef<HTMLDivElement>(null);
   const cursorTextRef = useRef<HTMLSpanElement>(null);
+  const zoomControlsRef = useRef<HTMLDivElement>(null);
 
   const targetZoomRef = useRef(DEFAULT_ZOOM);
   const triggerStaticRenderRef = useRef<(() => void) | null>(null);
@@ -368,6 +369,55 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     }
     triggerStaticRenderRef.current?.();
   }, [props.mode, props.horizonMode, props.lat, props.lon, props.cityName, props.cityDelta, props.sunspotsActive]);
+
+  useEffect(() => {
+    if (props.horizonMode || props.modalOpen) return;
+
+    const controls = zoomControlsRef.current;
+    const chartDock = document.querySelector<HTMLElement>('[data-hud-chart-dock]');
+    if (!controls || !chartDock) return;
+
+    const gap = 12;
+    const positionControls = () => {
+      const dock = chartDock.getBoundingClientRect();
+      const box = controls.getBoundingClientRect();
+      if (box.height === 0) return;
+
+      const left = dock.right - box.width;
+      const top = dock.top - box.height - gap;
+      const collidesWithHud = Array.from(document.querySelectorAll<HTMLElement>('[data-hud-obstacle]')).some(
+        (obstacle) => {
+          if (obstacle === chartDock || obstacle === controls) return false;
+          const rect = obstacle.getBoundingClientRect();
+          return left < rect.right && dock.right > rect.left && top < rect.bottom && dock.top - gap > rect.top;
+        },
+      );
+      const fits = top >= 8 && left >= 8 && !collidesWithHud;
+
+      controls.style.visibility = fits ? 'visible' : 'hidden';
+      if (!fits) return;
+
+      controls.style.bottom = `${window.innerHeight - dock.top + gap}px`;
+      controls.style.right = `${Math.max(0, window.innerWidth - dock.right)}px`;
+    };
+
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(positionControls);
+    observer?.observe(chartDock);
+    Array.from(document.querySelectorAll<HTMLElement>('[data-hud-obstacle]'))
+      .filter((obstacle) => obstacle !== chartDock && obstacle !== controls)
+      .forEach((obstacle) => observer?.observe(obstacle));
+    window.addEventListener('resize', positionControls);
+    window.addEventListener('scroll', positionControls, true);
+    chartDock.addEventListener('transitionend', positionControls);
+    positionControls();
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', positionControls);
+      window.removeEventListener('scroll', positionControls, true);
+      chartDock.removeEventListener('transitionend', positionControls);
+    };
+  }, [props.horizonMode, props.modalOpen]);
 
   useEffect(() => {
     if (props.introActive) {
@@ -1503,6 +1553,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       {/* Floating Zoom Micro-Controls (Observatory mode only, staggered reveal with HUD) */}
       {!props.horizonMode && !props.modalOpen && (
         <div
+          ref={zoomControlsRef}
           data-hud-obstacle
           className={`fixed right-4 bottom-[220px] z-20 hidden flex-col items-end gap-1.5 sm:flex lg:right-5 lg:bottom-[224px] ${
             (props.hudVisible ?? true)

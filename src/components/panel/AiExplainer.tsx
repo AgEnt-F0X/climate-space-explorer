@@ -33,7 +33,7 @@ export function AiExplainer({ tier, data, status, source, masked, windowEnd }: P
         ) : source === 'ai' ? (
           <Badge tone="ok">AI · Gemini</Badge>
         ) : (
-          <Badge tone="solar">Offline template</Badge>
+          <Badge tone="solar">Work in progress</Badge>
         )}
       </div>
 

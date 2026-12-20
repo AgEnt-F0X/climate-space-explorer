@@ -675,3 +675,8 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - Let responsive Tailwind radii shape the nav (16px on mobile, pill on desktop) and select the 8K Earth maps on every device whose WebGL limit supports them.
 - Verified the 530px browser view requests both 8K Earth maps and computes a 16px nav radius.
 - Checks: `npm run typecheck` ok, `npm test -- --reporter=dot --testTimeout=20000` 143/143 passed, `npm run build` ok (existing 500 kB chunk warning).
+
+## Phase 22 — Update Status Badges and Anchor Globe Controls
+- Replaced visible “Template” badge copy with “Work in progress”.
+- Anchored the zoom controls above the chart dock with resize/scroll observation and HUD collision checks; verified a 12px gap remained during a dock resize.
+- Checks: `npm run typecheck` ok, `npm test -- --reporter=dot --testTimeout=20000` 143/143 passed, `npm run build` ok (existing 500 kB chunk warning).

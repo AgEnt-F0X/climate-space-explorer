@@ -38,7 +38,7 @@ export function AskThisChart({ chips, answer, status, source, masked, windowEnd,
           ) : source === 'ai' ? (
             <Badge tone="ok">● AI · Gemini</Badge>
           ) : (
-            <Badge tone="solar">○ Template</Badge>
+            <Badge tone="solar">○ Work in progress</Badge>
           ))}
       </div>
 

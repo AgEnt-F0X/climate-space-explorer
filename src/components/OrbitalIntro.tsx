@@ -1,22 +1,10 @@
 import { useEffect, useRef } from 'react';
 
-export const INTRO_KEY = 'sc5_intro_seen';
-
 export function shouldPlayIntro(): boolean {
   try {
-    if (sessionStorage.getItem(INTRO_KEY) === '1') return false;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+    return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   } catch {
     return false;
-  }
-  return true;
-}
-
-export function markIntroSeen(): void {
-  try {
-    sessionStorage.setItem(INTRO_KEY, '1');
-  } catch {
-    /* ignore */
   }
 }
 

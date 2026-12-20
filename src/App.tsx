@@ -25,6 +25,7 @@ import { buildFallbackExplainer } from './api/fallbackExplainer';
 import { ChartCanvas } from './components/chart/ChartCanvas';
 import { ScoreCard } from './components/chart/ScoreCard';
 import { CitySearch } from './components/CitySearch';
+import { CinematicLoader } from './components/CinematicLoader';
 import { CoachLine } from './components/CoachLine';
 import { ControlStrip, type CsvStripState, type DatasetView } from './components/ControlStrip';
 import { CsvUploader, YColumnSelect, type CsvColumnOption } from './components/CsvUploader';
@@ -56,7 +57,7 @@ import {
   type CityLoadState,
   type CitySelection,
 } from './hooks/useDataset';
-import { OrbitalIntro, markIntroSeen, shouldPlayIntro } from './components/OrbitalIntro';
+import { OrbitalIntro, shouldPlayIntro } from './components/OrbitalIntro';
 import { playLaunchAudio, playTelemetryTick } from './utils/spaceAudio';
 import { useExplainer, type ExplainerSource, type ExplainerStatus } from './hooks/useExplainer';
 import { useJargonLabels, type JargonState } from './hooks/useJargonLabels';
@@ -1030,22 +1031,68 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('brief');
   const [coachDismissed, setCoachDismissed] = useState(() => isCoachDismissed());
-  const [introActive, setIntroActive] = useState(() => shouldPlayIntro());
-  const [hudRevealed, setHudRevealed] = useState(() => !shouldPlayIntro());
+  const [introActive, setIntroActive] = useState(false);
+  const [hudRevealed, setHudRevealed] = useState(false);
   const [introKey, setIntroKey] = useState(0);
   const [soundOn, setSoundOn] = useState(false);
   const [cityDelta, setCityDelta] = useState('');
+  const [startupLoading, setStartupLoading] = useState(true);
+  const [startupFadingOut, setStartupFadingOut] = useState(false);
+  const [startupShellReady, setStartupShellReady] = useState(false);
+  const [startupFontsReady, setStartupFontsReady] = useState(false);
+  const [startupSceneSteps, setStartupSceneSteps] = useState(0);
+  const [startupSceneAvailable, setStartupSceneAvailable] = useState(true);
+  const [playIntroAfterStartup] = useState(() => shouldPlayIntro());
   const introProgressListenerRef = useRef<((p: number) => void) | null>(null);
+  const startupProgress = Math.round(
+    ((Number(startupShellReady) + Number(startupFontsReady) + startupSceneSteps) / 6) * 100,
+  );
+
+  useEffect(() => {
+    let active = true;
+    setStartupShellReady(true);
+    const markFontsReady = () => {
+      if (active) setStartupFontsReady(true);
+    };
+    const fontsReady = document.fonts?.ready;
+    if (fontsReady) void fontsReady.then(markFontsReady, markFontsReady);
+    else markFontsReady();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const revealHudEarly = useCallback(() => {
     setHudRevealed(true);
   }, []);
 
   const finishIntro = useCallback(() => {
-    markIntroSeen();
     setHudRevealed(true);
     setIntroActive(false);
   }, []);
+
+  const handleStartupProgress = useCallback((completed: number, sceneAvailable = true) => {
+    setStartupSceneSteps((previous) => Math.max(previous, Math.min(4, completed)));
+    if (!sceneAvailable) setStartupSceneAvailable(false);
+  }, []);
+
+  useEffect(() => {
+    if (!startupLoading || startupProgress < 100) return;
+    const fadeTimer = window.setTimeout(() => setStartupFadingOut(true), 650);
+    const finishTimer = window.setTimeout(() => {
+      setStartupLoading(false);
+      if (playIntroAfterStartup && startupSceneAvailable) {
+        setHudRevealed(false);
+        setIntroActive(true);
+      } else {
+        setHudRevealed(true);
+      }
+    }, 1150);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(finishTimer);
+    };
+  }, [playIntroAfterStartup, startupLoading, startupProgress, startupSceneAvailable]);
 
   const handleReplayLaunch = useCallback(() => {
     setView('observatory');
@@ -1275,6 +1322,7 @@ export function App() {
           onIntroFrame={handleIntroFrame}
           onIntroHudReveal={revealHudEarly}
           onIntroComplete={finishIntro}
+          onStartupProgress={handleStartupProgress}
           hudVisible={hudRevealed}
           modalOpen={drawerOpen || csvOpen}
           onSelectLocation={handleSelectGlobeLocation}
@@ -1286,6 +1334,7 @@ export function App() {
         progressListenerRef={introProgressListenerRef}
         onSkip={finishIntro}
       />
+      {startupLoading && <CinematicLoader progress={startupProgress} leaving={startupFadingOut} />}
 
       {/* Overlapping staggered HUD reveal — pointer-events-none so open space drags the 3D globe */}
       <div

@@ -16,6 +16,7 @@ export interface SpaceScene3DProps {
   onIntroFrame?: (progress: number) => void;
   onIntroHudReveal?: () => void;
   onIntroComplete?: () => void;
+  onStartupProgress?: (completedTasks: number, sceneAvailable?: boolean) => void;
   hudVisible?: boolean;
   modalOpen?: boolean;
   onSelectLocation?: (coords: { lat: number; lon: number }) => void;
@@ -425,7 +426,10 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container) {
+      propsRef.current.onStartupProgress?.(4, false);
+      return;
+    }
 
     container.innerHTML = '';
 
@@ -438,6 +442,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       });
     } catch {
       setWebglFailed(true);
+      propsRef.current.onStartupProgress?.(4, false);
       return;
     }
 
@@ -459,6 +464,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     const onContextLost = (event: Event) => {
       event.preventDefault();
       setWebglFailed(true);
+      propsRef.current.onStartupProgress?.(4, false);
     };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
 
@@ -576,12 +582,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     // Async real Earth + Cloud texture swaps with crisp trilinear mipmapping & max anisotropy
     const loader = new THREE.TextureLoader();
     const use8kEarthMaps = renderer.capabilities.maxTextureSize >= 8192;
-    const earthDayMapPath = use8kEarthMaps
-      ? '/textures/8k_earth_daymap.jpg'
-      : '/textures/earth-day.jpg';
-    const earthCloudMapPath = use8kEarthMaps
-      ? '/textures/8k_earth_clouds.jpg'
-      : '/textures/earth-clouds.jpg';
     const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
     const configureTexture = (tex: THREE.Texture) => {
       tex.wrapS = THREE.RepeatWrapping;
@@ -593,9 +593,40 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       tex.needsUpdate = true;
     };
     let disposed = false;
-    const milkyWayTexturePath = use8kEarthMaps
-      ? '/textures/8k_stars_milky_way.jpg'
-      : '/textures/2k_stars_milky_way.jpg';
+    let startupStep = 0;
+    const reportStartupStep = () => {
+      startupStep = Math.min(4, startupStep + 1);
+      propsRef.current.onStartupProgress?.(startupStep, true);
+    };
+    const loadStartupTexture = (
+      paths: string[],
+      onLoad: (tex: THREE.Texture, pathIndex: number) => void,
+    ) => {
+      let pathIndex = 0;
+      const loadPath = () => {
+        loader.load(
+          paths[pathIndex],
+          (tex) => {
+            onLoad(tex, pathIndex);
+            reportStartupStep();
+          },
+          undefined,
+          () => {
+            if (pathIndex + 1 < paths.length) {
+              pathIndex += 1;
+              loadPath();
+            } else {
+              reportStartupStep();
+            }
+          },
+        );
+      };
+      loadPath();
+    };
+
+    const milkyWayTexturePaths = use8kEarthMaps
+      ? ['/textures/8k_stars_milky_way.jpg', '/textures/2k_stars_milky_way.jpg']
+      : ['/textures/2k_stars_milky_way.jpg'];
     const applyMilkyWay = (tex: THREE.Texture) => {
       if (disposed) { tex.dispose(); return; }
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -606,9 +637,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       milkyWay.visible = true;
       if (prefersReduced) renderer.render(scene, camera);
     };
-    loader.load(milkyWayTexturePath, applyMilkyWay, undefined, () => {
-      if (use8kEarthMaps) loader.load('/textures/2k_stars_milky_way.jpg', applyMilkyWay);
-    });
+    loadStartupTexture(milkyWayTexturePaths, (tex) => applyMilkyWay(tex));
 
     const applyDayMap = (tex: THREE.Texture) => {
       if (disposed) { tex.dispose(); return; }
@@ -617,9 +646,10 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       earthUniforms.uDay.value = tex;
       if (prefersReduced) renderer.render(scene, camera);
     };
-    loader.load(earthDayMapPath, applyDayMap, undefined, () => {
-      if (use8kEarthMaps) loader.load('/textures/earth-day.jpg', applyDayMap);
-    });
+    const earthDayMapPaths = use8kEarthMaps
+      ? ['/textures/8k_earth_daymap.jpg', '/textures/earth-day.jpg']
+      : ['/textures/earth-day.jpg'];
+    loadStartupTexture(earthDayMapPaths, (tex) => applyDayMap(tex));
 
     const applyCloudMap = (tex: THREE.Texture, isAlpha: boolean) => {
       if (disposed) { tex.dispose(); return; }
@@ -630,16 +660,12 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       earthUniforms.uHasClouds.value = 1;
       if (prefersReduced) renderer.render(scene, camera);
     };
-    const loadAlphaCloudFallback = () => {
-      loader.load('/textures/earth-clouds.png', (tex) => applyCloudMap(tex, true));
-    };
-    loader.load(earthCloudMapPath, (tex) => applyCloudMap(tex, false), undefined, () => {
-      if (use8kEarthMaps) {
-        loader.load('/textures/earth-clouds.jpg', (tex) => applyCloudMap(tex, false), undefined, loadAlphaCloudFallback);
-      } else {
-        loadAlphaCloudFallback();
-      }
-    });
+    const earthCloudMapPaths = use8kEarthMaps
+      ? ['/textures/8k_earth_clouds.jpg', '/textures/earth-clouds.jpg', '/textures/earth-clouds.png']
+      : ['/textures/earth-clouds.jpg', '/textures/earth-clouds.png'];
+    loadStartupTexture(earthCloudMapPaths, (tex, pathIndex) =>
+      applyCloudMap(tex, pathIndex === earthCloudMapPaths.length - 1),
+    );
 
     // ─── Crisp 3D Aerospace Target Reticle ───
     const reticleGroup = new THREE.Group();
@@ -1432,6 +1458,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
     applySceneState(0, performance.now(), !introRunning);
     renderer.render(scene, camera);
+    reportStartupStep();
 
     if (prefersReduced) {
       triggerStaticRenderRef.current = () => {

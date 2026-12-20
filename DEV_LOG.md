@@ -694,3 +694,8 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 ## Phase 25 - Match Solar Flare Reference and Reposition
 - Added a bright white solar disk with a soft radial flare and subtle rays; moved it farther out, upward, and to Earth's right.
 - Checks: `npm.cmd run typecheck` ok, `npm.cmd run build` ok (existing 500 kB chunk warning), `npx.cmd vitest run --reporter=dot --testTimeout=30000 --hookTimeout=30000 --isolate=false --maxWorkers=1` 143/143 passed.
+
+## Phase 26 - Gate Launch with Cinematic Loading Screen
+- Added a cinematic progress slider driven by app/font readiness, WebGL initialization, and Earth/cloud/Milky Way texture completion; the intro starts after 100%.
+- Preserved reduced-motion behavior and lets the site start with its fallback backdrop if WebGL is unavailable.
+- Checks: `npm.cmd run typecheck` ok, `npm.cmd run build` ok (existing 500 kB chunk warning), `npx.cmd vitest run --reporter=dot --testTimeout=60000 --hookTimeout=60000 --isolate=false --maxWorkers=1` 143/143 passed.

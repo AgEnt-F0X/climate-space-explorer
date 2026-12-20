@@ -174,7 +174,7 @@ export function CsvUploader({ open, onClose, onLoaded, loaded, columns, activeHe
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-[#050b16]/70 backdrop-blur-[2px]" aria-hidden="true" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/65 backdrop-blur-[2px]" aria-hidden="true" onClick={onClose} />
       <div
         ref={dialogRef}
         role="dialog"

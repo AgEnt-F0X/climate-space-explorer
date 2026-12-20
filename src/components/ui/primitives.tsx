@@ -74,7 +74,7 @@ export function Segmented<T extends string>({
             disabled={option.disabled}
             title={option.disabled ? 'Arrives in a later build' : option.hint}
             onClick={() => onChange(option.value)}
-            className={`whitespace-nowrap rounded-full transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-45 ${
+            className={`whitespace-nowrap rounded-full transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-45 ${
               size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-sm'
             } ${
               selected

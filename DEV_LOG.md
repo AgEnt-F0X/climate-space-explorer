@@ -638,3 +638,10 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - Replaced the intro sequence with a 1.5s `easeOutQuint` 4K Earth horizon pull-back from low-Earth orbit to `DEFAULT_ZOOM` while preserving shader, textures, orbit drag, zoom, parallax, mode transitions, and city raycasting.
 - Replaced `src/components/OrbitalIntro.tsx` with a minimal dissolving title overlay + `Skip` button, updated `src/components/ControlStrip.tsx` labels to `Replay intro`, and tuned `playLaunchAudio()` in `src/utils/spaceAudio.ts` to a soft 1.4s chord swell.
 - Checks: `tsc --noEmit` ok, `vitest` 140/140 passed (11 files), `build` ok (`SpaceScene3D-B8mZ_A3-.js` 570.20 kB / gzip 145.25 kB).
+
+## Phase 15 — Overlapping Staggered Intro Handoff & Full Bug Sweep
+- Implemented 1.7s `easeOutQuart` pull-back in `SpaceScene3D.tsx` with dynamic city target on replay, zoom/velocity/cursor reset, one-shot `onIntroHudReveal` at `prog >= 0.58`, smooth 3D reticle/orbit/callout fade (`0.62 -> 1.0`), post-intro parallax ramp-in, modal-safe wheel zoom, high-contrast city callout card (`!bg-[#111318]/92 !border-white/14`), and staggered zoom-controls fade.
+- Added smooth skip-button dissolve (`0.55 -> 0.82`) and early title clear (`0.48 -> 0.72`) in `OrbitalIntro.tsx`; added `.hud-locked` and `.hud-enter` in `src/index.css` and staggered wave reveal (`0/65/120/175ms`) in `App.tsx`.
+- Fixed compact dock tooltip clipping (upward flip + `z-40` + `overflow-visible`), domain-aware Y-axis hover pill precision, compact axis margins (`left: 48`, `bottom: 26`, `h-[144px]`), and unified `RevealLayer.tsx` end-dot halo beacon.
+- Unified remaining panel inner cards to `bg-raised/85`, `CsvUploader.tsx` backdrop to `bg-black/65`, and replaced all `transition-all` with explicit GPU-safe transitions.
+- Checks: `tsc --noEmit` ok, `vitest` 140/140 passed (11 files, 3.70s), `build` ok (`SpaceScene3D-BjA2i3Hi.js` 571.63 kB / gzip 145.65 kB, `index-5POeJs_1.js` 411.71 kB / gzip 133.41 kB).

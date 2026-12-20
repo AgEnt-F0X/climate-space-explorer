@@ -26,6 +26,8 @@ interface Props {
   sketchPoints?: DataPoint[];
   /** Row-number x axis (uploaded CSV without a time column): the tooltip title reads "Row 12". */
   indexX?: boolean;
+  /** Compact dock chart: tooltip floats upward above hovered point to avoid bottom-edge clipping. */
+  compact?: boolean;
   /** Optional external ref to the underlying `<svg>` element (used by SketchLayer). */
   svgRef?: RefObject<SVGSVGElement | null>;
   /** Static data layers (drawn below the hover surface). */
@@ -62,6 +64,7 @@ export function TooltipOverlay({
   maxX,
   sketchPoints,
   indexX = false,
+  compact = false,
   svgRef: externalSvgRef,
   children,
   aboveHover,
@@ -220,10 +223,15 @@ export function TooltipOverlay({
             {!isBubble && (() => {
               const xPillW = Math.max(38, title.length * 6.5 + 12);
               const xPillX = Math.max(plot.x, Math.min(hover.px - xPillW / 2, plot.x + plot.w - xPillW));
-              const yText = Math.abs(hover.point.y) >= 100
-                ? String(Math.round(hover.point.y))
-                : hover.point.y.toFixed(1);
-              const yPillW = Math.max(32, yText.length * 6.2 + 10);
+              const [yDomLo, yDomHi] = scales.yLeft.domain() as [number, number];
+              const ySpan = Math.abs(yDomHi - yDomLo);
+              const yText =
+                ySpan <= 3
+                  ? hover.point.y.toFixed(2)
+                  : Math.abs(hover.point.y) >= 100
+                    ? String(Math.round(hover.point.y))
+                    : hover.point.y.toFixed(1);
+              const yPillW = Math.max(34, yText.length * 6.3 + 12);
               const yPillX = Math.max(2, plot.x - 4 - yPillW);
               const yPillY = Math.max(plot.y - 8, Math.min(hover.py - 9, plot.y + plot.h - 10));
               return (
@@ -337,7 +345,15 @@ export function TooltipOverlay({
       </svg>
 
       {hover && rows.length > 0 && (
-        <Tooltip title={title} subtitle={subtitle} rows={rows} x={hover.px} y={hover.py} chartWidth={width} />
+        <Tooltip
+          title={title}
+          subtitle={subtitle}
+          rows={rows}
+          x={hover.px}
+          y={hover.py}
+          chartWidth={width}
+          compact={compact}
+        />
       )}
     </div>
   );

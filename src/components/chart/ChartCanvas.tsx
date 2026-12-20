@@ -36,8 +36,8 @@ function buildCompactScales(
   if (width < 60 || height < 50 || points.length === 0) return null;
   const hasRight = Boolean(overlayPoints && overlayPoints.length > 0);
   const top = 10;
-  const bottom = 22;
-  const left = 44;
+  const bottom = 26;
+  const left = 48;
   const right = hasRight ? 40 : 14;
   const plot = { x: left, y: top, w: width - left - right, h: height - top - bottom };
   if (plot.w < 10 || plot.h < 10) return null;
@@ -176,6 +176,7 @@ export function ChartCanvas({ dataset, birthYear, mode, sketch, compact = false 
           maxX={revealCutoff}
           sketchPoints={isDrawMode && sketch.revealed ? sketch.alignedPoints : undefined}
           indexX={dataset.xUnit === 'index'}
+          compact={compact}
           svgRef={svgRef}
           aboveHover={
             pins.length > 0 ? (

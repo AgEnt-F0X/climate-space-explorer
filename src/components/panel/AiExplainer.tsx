@@ -20,7 +20,7 @@ const TIER_LABEL: Record<ExplainTier, string> = {
 
 export function AiExplainer({ tier, data, status, source, masked, windowEnd }: Props) {
   return (
-    <section aria-label="AI explainer" className="rounded-2xl border border-line bg-[#101b2e]/90 p-4">
+    <section aria-label="AI explainer" className="rounded-2xl border border-line bg-raised/85 p-4">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex items-center gap-1.5">
           <Sparkles size={13} className="text-accent" aria-hidden="true" />

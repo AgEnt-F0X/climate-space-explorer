@@ -317,6 +317,7 @@ interface ExplorerWorkspaceProps {
   onOpenDrawStudio: () => void;
   onCityDeltaChange: (delta: string) => void;
   soundOn: boolean;
+  hudRevealed: boolean;
 }
 
 function ExplorerWorkspace({
@@ -351,6 +352,7 @@ function ExplorerWorkspace({
   onOpenDrawStudio,
   onCityDeltaChange,
   soundOn,
+  hudRevealed,
 }: ExplorerWorkspaceProps) {
   const active = getSeries(dataset, dataset.activeSeriesId) ?? dataset.series[0];
   const perYear = getSeries(dataset, 'approachesPerYear');
@@ -575,7 +577,12 @@ function ExplorerWorkspace({
           {/* Upper HUD row */}
           <div className="flex flex-col justify-between gap-4 px-3 pt-4 sm:flex-row sm:items-start lg:px-5 lg:pt-5">
             {/* Upper-Left Floating Dataset Card */}
-            <div className="obs-panel pointer-events-auto w-full max-w-xs space-y-3 p-4">
+            <div
+              className={`obs-panel hud-enter pointer-events-auto w-full max-w-xs space-y-3 p-4 ${
+                hudRevealed ? 'translate-y-0 opacity-100' : 'translate-y-2.5 opacity-0'
+              }`}
+              style={{ transitionDelay: hudRevealed ? '65ms' : '0ms' }}
+            >
               <div>
                 <p className="caption-label text-subtle">{datasetEyebrow(dataset)}</p>
                 <h1 className="heading-hero mt-1">
@@ -642,7 +649,10 @@ function ExplorerWorkspace({
             {/* Upper-Right Clean AI Brief Card */}
             <aside
               aria-label="AI brief summary"
-              className="obs-panel pointer-events-auto w-full p-4 sm:w-[320px]"
+              className={`obs-panel hud-enter pointer-events-auto w-full p-4 sm:w-[320px] ${
+                hudRevealed ? 'translate-y-0 opacity-100' : 'translate-y-2.5 opacity-0'
+              }`}
+              style={{ transitionDelay: hudRevealed ? '120ms' : '0ms' }}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="caption-label text-subtle">Summary</span>
@@ -699,7 +709,12 @@ function ExplorerWorkspace({
           </div>
 
           {/* Bottom Full-Width Solid Chart Dock (ZERO backdrop-filter over SVG chart) */}
-          <div className="obs-chart-surface pointer-events-auto mx-3 mt-auto mb-3 px-4 py-3.5 lg:mx-5 lg:mb-4 lg:px-5">
+          <div
+            className={`obs-chart-surface hud-enter pointer-events-auto mx-3 mt-auto mb-3 overflow-visible px-4 py-3.5 lg:mx-5 lg:mb-4 lg:px-5 ${
+              hudRevealed ? 'translate-y-0 opacity-100' : 'translate-y-3.5 opacity-0'
+            }`}
+            style={{ transitionDelay: hudRevealed ? '175ms' : '0ms' }}
+          >
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:gap-5">
               <div className="shrink-0 lg:w-[210px]">
                 <p className="font-mono text-3xl font-semibold leading-none tracking-[-0.03em] text-ink tabular-nums">
@@ -709,7 +724,7 @@ function ExplorerWorkspace({
               </div>
 
               <div
-                className="relative h-[138px] min-w-0 flex-1 lg:border-l lg:border-white/8 lg:pl-5"
+                className="relative h-[144px] min-w-0 flex-1 lg:border-l lg:border-white/8 lg:pl-5"
                 title="Hover for exact values, or click Expand chart"
               >
                 <ChartCanvas
@@ -801,7 +816,7 @@ function ExplorerWorkspace({
                     type="button"
                     aria-pressed={mode === 'draw'}
                     onClick={() => onModeChange('draw')}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                       mode === 'draw'
                         ? 'bg-[#fafafa] text-[#090a0d]'
                         : 'text-muted hover:text-white'
@@ -1012,19 +1027,26 @@ export function App() {
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('brief');
   const [coachDismissed, setCoachDismissed] = useState(() => isCoachDismissed());
   const [introActive, setIntroActive] = useState(() => shouldPlayIntro());
+  const [hudRevealed, setHudRevealed] = useState(() => !shouldPlayIntro());
   const [introKey, setIntroKey] = useState(0);
   const [soundOn, setSoundOn] = useState(false);
   const [cityDelta, setCityDelta] = useState('');
   const introProgressListenerRef = useRef<((p: number) => void) | null>(null);
 
+  const revealHudEarly = useCallback(() => {
+    setHudRevealed(true);
+  }, []);
+
   const finishIntro = useCallback(() => {
     markIntroSeen();
+    setHudRevealed(true);
     setIntroActive(false);
   }, []);
 
   const handleReplayLaunch = useCallback(() => {
     setView('observatory');
     setDrawerOpen(false);
+    setHudRevealed(false);
     setIntroKey((k) => k + 1);
     setIntroActive(true);
     if (soundOn) playLaunchAudio();
@@ -1247,7 +1269,10 @@ export function App() {
           introActive={introActive}
           introKey={introKey}
           onIntroFrame={handleIntroFrame}
+          onIntroHudReveal={revealHudEarly}
           onIntroComplete={finishIntro}
+          hudVisible={hudRevealed}
+          modalOpen={drawerOpen || csvOpen}
           onSelectLocation={handleSelectGlobeLocation}
         />
       </Suspense>
@@ -1258,25 +1283,34 @@ export function App() {
         onSkip={finishIntro}
       />
 
-      {/* Smoothly reveal main HUD after launch enters orbit — pointer-events-none so open space drags the 3D globe */}
+      {/* Overlapping staggered HUD reveal — pointer-events-none so open space drags the 3D globe */}
       <div
-        className={`pointer-events-none relative z-10 flex min-h-screen flex-1 flex-col transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          introActive ? 'translate-y-2 opacity-0' : 'translate-y-0 opacity-100'
-        }`}
+        className={
+          hudRevealed
+            ? 'pointer-events-none relative z-10 flex min-h-screen flex-1 flex-col'
+            : 'hud-locked pointer-events-none relative z-10 flex min-h-screen flex-1 flex-col'
+        }
       >
-        <ControlStrip
-          datasetId={datasetId}
-          onDatasetId={handleDatasetChange}
-          cityName={dataset?.place?.name ?? DEFAULT_CITY.name}
-          tier={tier}
-          onTier={setTier}
-          csv={stripCsv}
-          onUploadClick={() => setCsvOpen(true)}
-          studioActive={view === 'studio'}
-          onReplayLaunch={handleReplayLaunch}
-          soundOn={soundOn}
-          onToggleSound={handleToggleSound}
-        />
+        <div
+          className={`hud-enter ${
+            hudRevealed ? 'translate-y-0 opacity-100' : 'translate-y-[-8px] opacity-0'
+          }`}
+          style={{ transitionDelay: '0ms' }}
+        >
+          <ControlStrip
+            datasetId={datasetId}
+            onDatasetId={handleDatasetChange}
+            cityName={dataset?.place?.name ?? DEFAULT_CITY.name}
+            tier={tier}
+            onTier={setTier}
+            csv={stripCsv}
+            onUploadClick={() => setCsvOpen(true)}
+            studioActive={view === 'studio'}
+            onReplayLaunch={handleReplayLaunch}
+            soundOn={soundOn}
+            onToggleSound={handleToggleSound}
+          />
+        </div>
 
         <main className="pointer-events-none relative z-10 flex flex-1 flex-col">
           {dataset ? (
@@ -1312,6 +1346,7 @@ export function App() {
               onOpenDrawStudio={openDrawStudio}
               onCityDeltaChange={setCityDelta}
               soundOn={soundOn}
+              hudRevealed={hudRevealed}
             />
           ) : (
             <PendingView failed={asteroidsFailed} onRetry={loadAsteroids} />

@@ -26,7 +26,7 @@ export function CorrelationCard({ tempVsSunspots, tempVsCo2, masked, windowEnd }
   const co2R = tempVsCo2?.rAll ?? null;
 
   return (
-    <section aria-label="Correlation vs causation" className="rounded-2xl border border-line bg-[#101b2e]/90 p-4">
+    <section aria-label="Correlation vs causation" className="rounded-2xl border border-line bg-raised/85 p-4">
       <div className="flex items-center justify-between gap-2">
         <h3 className="caption-label">Correlation vs. causation</h3>
         {masked && <span className="font-mono text-[11px] text-accent">≤ {windowEnd}</span>}
@@ -39,7 +39,7 @@ export function CorrelationCard({ tempVsSunspots, tempVsCo2, masked, windowEnd }
             <p className="font-mono text-sm font-semibold text-solar tabular-nums">{fmtR(sunR)}</p>
           </div>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10" aria-hidden="true">
-            <div className="h-full rounded-full bg-solar transition-all duration-500" style={{ width: pctWidth(sunR) }} />
+            <div className="h-full rounded-full bg-solar transition-[width] duration-500" style={{ width: pctWidth(sunR) }} />
           </div>
           <p className="mt-1.5 text-xs text-muted">{strengthWords(sunR)}</p>
         </div>
@@ -50,7 +50,7 @@ export function CorrelationCard({ tempVsSunspots, tempVsCo2, masked, windowEnd }
             <p className="font-mono text-sm font-semibold text-accent tabular-nums">{fmtR(co2R)}</p>
           </div>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10" aria-hidden="true">
-            <div className="h-full rounded-full bg-accent transition-all duration-500" style={{ width: pctWidth(co2R) }} />
+            <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: pctWidth(co2R) }} />
           </div>
           <p className="mt-1.5 text-xs text-muted">{strengthWords(co2R)}</p>
         </div>

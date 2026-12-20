@@ -53,7 +53,7 @@ export function KpiTiles({ stats, birthYear, masked, xUnit = 'year' }: Props) {
 
   return (
     <div className="grid grid-cols-2 gap-2.5" aria-label="Key statistics">
-      <div className="rounded-xl border border-line bg-[#101b2e]/90 px-3.5 py-3">
+      <div className="rounded-xl border border-line bg-raised/85 px-3.5 py-3">
         <p className="caption-label">{changeLabel}</p>
         <p className="mt-1.5 font-mono text-lg font-semibold leading-tight text-accent tabular-nums">
           {changeValue}
@@ -61,7 +61,7 @@ export function KpiTiles({ stats, birthYear, masked, xUnit = 'year' }: Props) {
         <p className="mt-1 text-xs text-muted tabular-nums">{changeSub}</p>
       </div>
 
-      <div className="rounded-xl border border-line bg-[#101b2e]/90 px-3.5 py-3">
+      <div className="rounded-xl border border-line bg-raised/85 px-3.5 py-3">
         <p className="caption-label">{xUnit === 'index' ? 'Rate / 10 rows' : 'Rate / decade'}</p>
         <p className="mt-1.5 font-mono text-lg font-semibold leading-tight text-ink tabular-nums">
           {rateValue}
@@ -71,7 +71,7 @@ export function KpiTiles({ stats, birthYear, masked, xUnit = 'year' }: Props) {
         </p>
       </div>
 
-      <div className="rounded-xl border border-line bg-[#101b2e]/90 px-3.5 py-3">
+      <div className="rounded-xl border border-line bg-raised/85 px-3.5 py-3">
         <p className="caption-label">{xUnit === 'index' ? 'Peak row' : 'Peak year'}</p>
         <p className="mt-1.5 font-mono text-lg font-semibold leading-tight text-ink tabular-nums">
           {peakYear}
@@ -79,7 +79,7 @@ export function KpiTiles({ stats, birthYear, masked, xUnit = 'year' }: Props) {
         <p className="mt-1 font-mono text-xs text-muted tabular-nums">{peakSub}</p>
       </div>
 
-      <div className="rounded-xl border border-line bg-[#101b2e]/90 px-3.5 py-3">
+      <div className="rounded-xl border border-line bg-raised/85 px-3.5 py-3">
         <div className="flex items-center justify-between gap-1">
           <p className="caption-label">Trend signal</p>
           {masked && <span className="font-mono text-[10px] text-accent">≤ {to}</span>}

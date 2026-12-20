@@ -14,7 +14,7 @@ export function JargonCard({ entries, status, source }: Props) {
   const enhancing = status === 'enhancing';
 
   return (
-    <section aria-label="Column translations" className="rounded-2xl border border-line bg-[#101b2e]/90 p-4">
+    <section aria-label="Column translations" className="rounded-2xl border border-line bg-raised/85 p-4">
       <div className="flex items-center justify-between gap-2">
         <h3 className="caption-label">Column translator</h3>
         <span className="font-mono text-[11px] text-muted" role="status">

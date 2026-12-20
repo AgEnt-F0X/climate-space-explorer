@@ -13,7 +13,10 @@ export interface SpaceScene3DProps {
   introActive?: boolean;
   introKey?: number;
   onIntroFrame?: (progress: number) => void;
+  onIntroHudReveal?: () => void;
   onIntroComplete?: () => void;
+  hudVisible?: boolean;
+  modalOpen?: boolean;
   onSelectLocation?: (coords: { lat: number; lon: number }) => void;
 }
 
@@ -23,9 +26,9 @@ const DEFAULT_ZOOM = 5.4;
 const MIN_ZOOM = 3.1;
 const MAX_ZOOM = 9.0;
 const EARTH_RADIUS = 1.45;
-const INTRO_DURATION_MS = 1500;
+const INTRO_DURATION_MS = 1700;
 
-const easeOutQuint = (t: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 5);
+const easeOutQuart = (t: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 4);
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
 const easeInOutCubic = (t: number) => {
   const x = Math.max(0, Math.min(1, t));
@@ -318,7 +321,7 @@ function FallbackBackdrop({ mode, horizonMode }: { mode: SpaceScene3DProps['mode
   return (
     <div className="fixed inset-0 z-0 overflow-hidden pointer-events-none select-none" aria-hidden="true">
       <div
-        className="absolute left-1/2 -translate-x-1/2 rounded-full transition-all duration-700"
+        className="absolute left-1/2 -translate-x-1/2 rounded-full transition-[width,height,bottom,transform] duration-700"
         style={{
           width: horizonMode ? '140vw' : 'min(52vmin, 460px)',
           height: horizonMode ? '140vw' : 'min(52vmin, 460px)',
@@ -578,7 +581,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     // ─── Crisp 3D Aerospace Target Reticle ───
     const reticleGroup = new THREE.Group();
     const coreDotGeo = new THREE.SphereGeometry(0.022, 16, 16);
-    const coreDotMat = new THREE.MeshBasicMaterial({ color: 0xeef4fc });
+    const coreDotMat = new THREE.MeshBasicMaterial({ color: 0xeef4fc, transparent: true, opacity: 1 });
     reticleGroup.add(new THREE.Mesh(coreDotGeo, coreDotMat));
 
     const ringInnerGeo = new THREE.RingGeometry(0.045, 0.052, 32);
@@ -642,12 +645,13 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
     const ambientOrbit = buildOrbitEllipse(2.38, 1.92, -0.44, 0.34, 0x5be3a0, 0.45, false);
     earthGroup.add(ambientOrbit.obj);
+    const ambientOrbitMat = ambientOrbit.obj.material as THREE.LineBasicMaterial;
     createdGeos.push(ambientOrbit.obj.geometry);
-    createdMats.push(ambientOrbit.obj.material as THREE.Material);
+    createdMats.push(ambientOrbitMat);
 
     const nodeGeo = new THREE.SphereGeometry(0.026, 12, 12);
     createdGeos.push(nodeGeo);
-    const ambientNodeMat = new THREE.MeshBasicMaterial({ color: 0x5be3a0 });
+    const ambientNodeMat = new THREE.MeshBasicMaterial({ color: 0x5be3a0, transparent: true, opacity: 1 });
     createdMats.push(ambientNodeMat);
     const ambientNode = new THREE.Mesh(nodeGeo, ambientNodeMat);
     ambientOrbit.obj.add(ambientNode);
@@ -761,19 +765,45 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     // ─── Intro State ───
     let introRunning = Boolean(propsRef.current.introActive && !prefersReduced);
     let introStartMs = performance.now();
+    let hudRevealFired = !introRunning;
+    let chromeFade = introRunning ? 0 : 1;
+    let parallaxRamp = introRunning ? 0 : 1;
+    let introTargetRot = targetRotationFor(
+      propsRef.current.lat ?? DEFAULT_LAT,
+      propsRef.current.lon ?? DEFAULT_LON,
+    );
 
     startIntroRef.current = () => {
       if (prefersReduced) {
+        propsRef.current.onIntroHudReveal?.();
         propsRef.current.onIntroComplete?.();
         return;
       }
       introRunning = true;
       introStartMs = performance.now();
+      hudRevealFired = false;
+      chromeFade = 0;
+      parallaxRamp = 0;
+      mouseNormX = 0;
+      mouseNormY = 0;
+      smoothMouseX = 0;
+      smoothMouseY = 0;
+      targetZoomRef.current = DEFAULT_ZOOM;
+      focusTarget = null;
+      velX = 0;
+      velY = 0;
+      introTargetRot = targetRotationFor(
+        propsRef.current.lat ?? DEFAULT_LAT,
+        propsRef.current.lon ?? DEFAULT_LON,
+      );
     };
 
     finishIntroRef.current = () => {
       if (!introRunning) return;
       introRunning = false;
+      hudRevealFired = true;
+      chromeFade = 1;
+      parallaxRamp = 1;
       const p = propsRef.current;
       stars.visible = true;
       starMat.opacity = 0.85;
@@ -782,6 +812,8 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       earthGroup.position.set(0, p.horizonMode ? -2.35 : 0.22, 0);
       haloUniforms.uCenter.value.copy(earthGroup.position);
       haloUniforms.uRadius.value = EARTH_RADIUS * earthGroup.scale.x;
+      earthSpinner.rotation.x = introTargetRot.x;
+      earthSpinner.rotation.y = introTargetRot.y;
       camera.position.set(0, 0, p.horizonMode ? 5.2 : targetZoomRef.current);
       camera.lookAt(0, 0, 0);
     };
@@ -953,7 +985,9 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
     // OrbitWatch smooth exponential zoom on plain wheel OR Shift+Scroll over open space
     const onWheel = (e: WheelEvent) => {
-      if (propsRef.current.horizonMode || introRunning) return;
+      if (propsRef.current.horizonMode || introRunning || propsRef.current.modalOpen) return;
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl?.closest('[role="dialog"], [role="listbox"]')) return;
       if (e.shiftKey || e.target === renderer.domElement || e.target === container) {
         e.preventDefault();
         targetZoomRef.current = THREE.MathUtils.clamp(
@@ -995,12 +1029,12 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     let elapsed = 0;
     let lastTime = performance.now();
 
-    const updateProjectedCallout = (hide: boolean) => {
+    const updateProjectedCallout = (hide: boolean, opacityMult = 1) => {
       const el = leaderRef.current;
       if (!el) return;
       const w = window.innerWidth;
       const h = window.innerHeight;
-      if (hide || w < 768 || propsRef.current.mode !== 'city') {
+      if (hide || opacityMult <= 0.01 || w < 768 || propsRef.current.mode !== 'city') {
         el.style.opacity = '0';
         return;
       }
@@ -1024,7 +1058,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         return;
       }
 
-      const alpha = Math.min(1, (facing - 0.08) * 3.5);
+      const alpha = Math.min(1, (facing - 0.08) * 3.5) * opacityMult;
       el.style.opacity = alpha.toFixed(2);
       el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
     };
@@ -1040,12 +1074,17 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         earthUniforms.uCloudOffset.value += dt * 0.0012;
       }
 
-      // ─── 1.5s 4K Earth Horizon Pull-Back ───
+      // ─── 1.7s 4K Earth Horizon Pull-Back + Overlapping Staggered Handoff ───
       if (introRunning) {
         const prog = Math.min(1, (nowMs - introStartMs) / INTRO_DURATION_MS);
         p.onIntroFrame?.(prog);
 
-        const pull = easeOutQuint(prog);
+        if (prog >= 0.58 && !hudRevealFired) {
+          hudRevealFired = true;
+          p.onIntroHudReveal?.();
+        }
+
+        const pull = easeOutQuart(prog);
 
         // Open on massive sunlit 4K Earth horizon at bottom of frame -> glide into centered Observatory globe
         const eScale = THREE.MathUtils.lerp(2.45, 1.0, pull);
@@ -1059,9 +1098,15 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         haloUniforms.uRadius.value = EARTH_RADIUS * eScale;
 
         // Subtle continental rotation settling cleanly onto the active city
-        const startRotY = initialRot.y - 0.18;
-        earthSpinner.rotation.x = THREE.MathUtils.lerp(initialRot.x + 0.08, initialRot.x, pull);
-        earthSpinner.rotation.y = THREE.MathUtils.lerp(startRotY, initialRot.y, pull);
+        const startRotY = introTargetRot.y - 0.18;
+        earthSpinner.rotation.x = THREE.MathUtils.lerp(introTargetRot.x + 0.08, introTargetRot.x, pull);
+        earthSpinner.rotation.y = THREE.MathUtils.lerp(startRotY, introTargetRot.y, pull);
+
+        // Zero cursor parallax during intro so camera never jerks sideways on handoff frame 1
+        mouseNormX = 0;
+        mouseNormY = 0;
+        smoothMouseX = 0;
+        smoothMouseY = 0;
 
         // Camera glides smoothly backward from low-Earth orbit to DEFAULT_ZOOM
         camera.position.set(
@@ -1074,26 +1119,52 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         stars.visible = true;
         starMat.opacity = THREE.MathUtils.lerp(0.45, 0.85, pull);
 
-        // Keep Observatory overlays quiet until pull-back finishes
-        reticleGroup.visible = false;
-        ambientOrbit.obj.visible = false;
+        // Gently fade in 3D reticle, orbital ring, and floating callout during the final stretch
+        chromeFade = THREE.MathUtils.clamp((prog - 0.62) / 0.38, 0, 1);
+
+        reticleGroup.visible = chromeFade > 0.01 && p.mode === 'city';
+        ambientOrbit.obj.visible = chromeFade > 0.01 && p.mode !== 'asteroids';
+        if (reticleGroup.visible) {
+          const pInner = prefersReduced ? 1 : 0.92 + Math.sin(elapsed * 3.8) * 0.14;
+          const pOuter = prefersReduced ? 1 : 0.88 + Math.sin(elapsed * 2.2) * 0.22;
+          ringInner.scale.setScalar(pInner);
+          ringOuter.scale.setScalar(pOuter);
+          coreDotMat.opacity = chromeFade;
+          ringInnerMat.opacity = 0.95 * chromeFade;
+          ringOuterMat.opacity = (prefersReduced ? 0.7 : 0.35 + (1.12 - pOuter) * 0.9) * chromeFade;
+          tickMat.opacity = 0.9 * chromeFade;
+        }
+        if (ambientOrbit.obj.visible) {
+          ambientOrbitMat.opacity = 0.45 * chromeFade;
+          ambientNodeMat.opacity = chromeFade;
+          const idx = Math.floor((((elapsed * 0.17 + 2.8) % (Math.PI * 2)) / (Math.PI * 2)) * ambientOrbit.points.length);
+          ambientNode.position.copy(ambientOrbit.points[Math.abs(idx) % ambientOrbit.points.length]);
+        }
+
         sunGroup.visible = false;
         solarWind.visible = false;
         asteroidGroup.visible = false;
         csvGroup.visible = false;
-        updateProjectedCallout(true);
+        updateProjectedCallout(p.horizonMode || chromeFade <= 0.01, chromeFade);
 
         if (prog >= 1) {
           introRunning = false;
+          chromeFade = 1;
+          parallaxRamp = 0;
           earthGroup.scale.setScalar(1);
           earthGroup.position.set(0, 0.22, 0);
           haloUniforms.uCenter.value.copy(earthGroup.position);
           haloUniforms.uRadius.value = EARTH_RADIUS;
-          earthSpinner.rotation.x = initialRot.x;
-          earthSpinner.rotation.y = initialRot.y;
+          earthSpinner.rotation.x = introTargetRot.x;
+          earthSpinner.rotation.y = introTargetRot.y;
           camera.position.set(0, 0, DEFAULT_ZOOM);
           camera.lookAt(0, 0, 0);
           starMat.opacity = 0.85;
+          coreDotMat.opacity = 1;
+          ringInnerMat.opacity = 0.95;
+          tickMat.opacity = 0.9;
+          ambientOrbitMat.opacity = 0.45;
+          ambientNodeMat.opacity = 1;
           p.onIntroComplete?.();
         }
         return;
@@ -1193,12 +1264,13 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       const goalZ = (p.horizonMode ? 5.2 : targetZoomRef.current) + pulseOffset;
       camera.position.z = instant ? goalZ : camera.position.z + (goalZ - camera.position.z) * 0.09;
 
-      // B1: Subtle real-time cursor parallax when idle in Observatory mode
+      // B1: Subtle real-time cursor parallax when idle in Observatory mode (ramped smoothly after intro)
       if (!isDragging && !introRunning && !p.horizonMode && !prefersReduced) {
+        parallaxRamp = Math.min(1, parallaxRamp + dt * 1.6);
         smoothMouseX += (mouseNormX - smoothMouseX) * 0.04;
         smoothMouseY += (mouseNormY - smoothMouseY) * 0.04;
-        camera.position.x = smoothMouseX * 0.35;
-        camera.position.y = -smoothMouseY * 0.22;
+        camera.position.x = smoothMouseX * 0.35 * parallaxRamp;
+        camera.position.y = -smoothMouseY * 0.22 * parallaxRamp;
       } else {
         smoothMouseX += (0 - smoothMouseX) * 0.06;
         smoothMouseY += (0 - smoothMouseY) * 0.06;
@@ -1231,10 +1303,15 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         const pOuter = prefersReduced ? 1 : 0.88 + Math.sin(elapsed * 2.2) * 0.22;
         ringInner.scale.setScalar(pInner);
         ringOuter.scale.setScalar(pOuter);
+        coreDotMat.opacity = 1;
+        ringInnerMat.opacity = 0.95;
         ringOuterMat.opacity = prefersReduced ? 0.7 : 0.35 + (1.12 - pOuter) * 0.9;
+        tickMat.opacity = 0.9;
       }
 
       if (ambientOrbit.obj.visible) {
+        ambientOrbitMat.opacity = 0.45;
+        ambientNodeMat.opacity = 1;
         const idx = Math.floor((((elapsed * 0.17 + 2.8) % (Math.PI * 2)) / (Math.PI * 2)) * ambientOrbit.points.length);
         ambientNode.position.copy(ambientOrbit.points[Math.abs(idx) % ambientOrbit.points.length]);
       }
@@ -1350,11 +1427,11 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
           <svg width="52" height="24" viewBox="0 0 52 24" className="absolute -top-6 left-0 overflow-visible">
             <polyline points="0,24 16,4 52,4" fill="none" stroke="rgba(255,255,255,0.32)" strokeWidth="1" />
           </svg>
-          <div className="obs-panel absolute -top-10 left-[52px] rounded-[10px] px-2.5 py-1 whitespace-nowrap">
+          <div className="obs-panel absolute -top-10 left-[52px] rounded-[10px] !border-white/14 !bg-[#111318]/92 px-2.5 py-1 whitespace-nowrap">
             <span ref={leaderNameRef} className="block text-xs font-semibold text-ink">
               {(props.cityName ?? 'Mumbai').split(',')[0]}
             </span>
-            <span ref={leaderMetaRef} className="block font-mono text-[10px] text-subtle tabular-nums">
+            <span ref={leaderMetaRef} className="block font-mono text-[10px] text-[#a1a1aa] tabular-nums">
               {fmtCoordPair(props.lat ?? DEFAULT_LAT, props.lon ?? DEFAULT_LON)}
               {props.cityDelta ? ` · ${props.cityDelta}` : ''}
             </span>
@@ -1372,9 +1449,15 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         <span ref={cursorTextRef}>--</span>
       </div>
 
-      {/* Floating Zoom Micro-Controls (Observatory mode only) */}
-      {!props.horizonMode && !props.introActive && (
-        <div className="pointer-events-auto fixed right-4 bottom-[180px] z-20 hidden flex-col items-end gap-1.5 sm:flex lg:right-5 lg:bottom-[184px]">
+      {/* Floating Zoom Micro-Controls (Observatory mode only, staggered reveal with HUD) */}
+      {!props.horizonMode && (
+        <div
+          className={`fixed right-4 bottom-[180px] z-20 hidden flex-col items-end gap-1.5 sm:flex lg:right-5 lg:bottom-[184px] ${
+            (props.hudVisible ?? true)
+              ? 'pointer-events-auto translate-y-0 opacity-100 transition-[opacity,transform] duration-500 delay-[190ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+              : 'pointer-events-none translate-y-2 opacity-0'
+          }`}
+        >
           <div className="obs-panel flex items-center divide-x divide-line rounded-full">
             <button
               type="button"

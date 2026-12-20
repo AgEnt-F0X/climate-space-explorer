@@ -225,6 +225,19 @@
   animation: anatomy-pulse 2.2s linear infinite;
 }
 
+/* Prevents invisible pre-reveal HUD cards from catching stray clicks */
+.hud-locked,
+.hud-locked * {
+  pointer-events: none !important;
+}
+
+.hud-enter {
+  transition:
+    border-color 250ms var(--ease-weighted),
+    opacity 520ms var(--ease-weighted),
+    transform 560ms var(--ease-weighted);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

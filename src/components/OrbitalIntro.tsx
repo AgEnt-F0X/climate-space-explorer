@@ -29,6 +29,7 @@ interface Props {
 export function OrbitalIntro({ active, progressListenerRef, onSkip }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLDivElement>(null);
+  const skipRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!active) {
@@ -44,16 +45,21 @@ export function OrbitalIntro({ active, progressListenerRef, onSkip }: Props) {
     const updateDom = (p: number) => {
       const c = Math.max(0, Math.min(1, p));
       if (titleRef.current) {
-        // Gentle entrance 0.0 -> 0.22, calm hold, smooth dissolve 0.55 -> 0.88
-        const fadeIn = Math.min(1, c / 0.22);
-        const fadeOut = c < 0.55 ? 1 : Math.max(0, 1 - (c - 0.55) / 0.33);
+        // Gentle entrance 0.0 -> 0.20, calm hold, smooth dissolve 0.48 -> 0.72 so HUD arrives into clear air at 0.58
+        const fadeIn = Math.min(1, c / 0.2);
+        const fadeOut = c < 0.48 ? 1 : Math.max(0, 1 - (c - 0.48) / 0.24);
         const opacity = fadeIn * fadeOut;
         const shiftY = (1 - fadeIn) * 8 - (1 - fadeOut) * 10;
         titleRef.current.style.opacity = opacity.toFixed(3);
         titleRef.current.style.transform = `translate3d(0, ${shiftY.toFixed(1)}px, 0)`;
       }
+      if (skipRef.current) {
+        const skipOp = c < 0.55 ? 1 : Math.max(0, 1 - (c - 0.55) / 0.27);
+        skipRef.current.style.opacity = skipOp.toFixed(3);
+        skipRef.current.style.pointerEvents = c >= 0.78 ? 'none' : 'auto';
+      }
       if (rootRef.current) {
-        rootRef.current.style.pointerEvents = c >= 0.72 ? 'none' : 'auto';
+        rootRef.current.style.pointerEvents = c >= 0.6 ? 'none' : 'auto';
       }
     };
 
@@ -90,6 +96,7 @@ export function OrbitalIntro({ active, progressListenerRef, onSkip }: Props) {
       </div>
 
       <button
+        ref={skipRef}
         type="button"
         onClick={(e) => {
           e.stopPropagation();

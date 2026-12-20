@@ -18,7 +18,7 @@ export function SourceDrawer({ sources, glossaryKeys, defaultOpen = false }: Pro
     .filter((item): item is { key: string; entry: { term: string; plain: string } } => Boolean(item.entry));
 
   return (
-    <section className="rounded-2xl border border-line bg-[#101b2e]/90">
+    <section className="rounded-2xl border border-line bg-raised/85">
       <button
         type="button"
         aria-expanded={open}

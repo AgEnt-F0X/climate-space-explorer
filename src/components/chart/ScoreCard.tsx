@@ -90,7 +90,7 @@ export function ScoreCard({ result, shortSketch, unit, onReset }: Props) {
 
       <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10" aria-hidden="true">
         <div
-          className="h-full rounded-full transition-all duration-500 ease-out"
+          className="h-full rounded-full transition-[width] duration-500 ease-out"
           style={{ width: `${Math.max(4, Math.min(100, result.score))}%`, background: barColor }}
         />
       </div>

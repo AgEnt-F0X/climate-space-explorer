@@ -16,12 +16,13 @@ interface Props {
   x: number;
   y: number;
   chartWidth: number;
+  compact?: boolean;
 }
 
-export function Tooltip({ title, subtitle, rows, x, y, chartWidth }: Props) {
+export function Tooltip({ title, subtitle, rows, x, y, chartWidth, compact = false }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const flipX = x > chartWidth * 0.6;
-  const flipY = y < 96;
+  const flipY = compact ? false : y < 96;
 
   // Horizontal placement is corrected before paint, once the real width is known, so the card
   // can never stick out of the chart and widen the page (which mattered on phones).
@@ -38,7 +39,7 @@ export function Tooltip({ title, subtitle, rows, x, y, chartWidth }: Props) {
     <div
       ref={ref}
       role="status"
-      className="pointer-events-none absolute z-20 w-max max-w-[min(300px,calc(100%-16px))] rounded-xl border border-white/12 bg-[#14171f]/96 px-3.5 py-2.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_36px_rgba(0,0,0,0.65)]"
+      className="pointer-events-none absolute z-40 w-max max-w-[min(300px,calc(100%-16px))] rounded-xl border border-white/12 bg-[#14171f]/96 px-3.5 py-2.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_36px_rgba(0,0,0,0.65)]"
       style={{ left: x, top: y, transform: `translateY(${flipY ? '12px' : 'calc(-100% + 12px)'})` }}
     >
       <div className="mb-1.5 border-b border-white/8 pb-1.5">

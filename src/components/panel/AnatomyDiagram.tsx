@@ -72,7 +72,7 @@ export function AnatomyDiagram({ kind }: { kind: DatasetKind }) {
   return (
     <section
       aria-label={diagram.title}
-      className="rounded-2xl border border-line bg-[#101b2e]/90 p-3.5"
+      className="rounded-2xl border border-line bg-raised/85 p-3.5"
     >
       <div className="flex items-center justify-between gap-2">
         <p className="caption-label">{diagram.title}</p>

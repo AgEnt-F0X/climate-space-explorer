@@ -134,15 +134,10 @@ export const RevealLayer = memo(function RevealLayer({
 
         {/* End dot on the revealed curve */}
         {last && (
-          <circle
-            cx={x(last.x)}
-            cy={yLeft(last.y)}
-            r={3.5}
-            fill={series.meta.color}
-            stroke="#060b14"
-            strokeWidth={2}
-            className="animate-reveal-fade"
-          />
+          <g className="animate-reveal-fade">
+            <circle cx={x(last.x)} cy={yLeft(last.y)} r={7} fill={series.meta.color} fillOpacity={0.18} />
+            <circle cx={x(last.x)} cy={yLeft(last.y)} r={3.5} fill="#f2f3f5" stroke={series.meta.color} strokeWidth={2} />
+          </g>
         )}
       </g>
     </g>

@@ -116,10 +116,12 @@ export function ControlStrip({
           <button
             type="button"
             onClick={onReplayLaunch}
+            title="Replay intro"
+            aria-label="Replay intro"
             className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium text-muted hover:text-white"
           >
             <RotateCw size={11} strokeWidth={1.5} aria-hidden="true" />
-            Replay
+            Replay intro
           </button>
         </nav>
 
@@ -143,12 +145,12 @@ export function ControlStrip({
           <button
             type="button"
             onClick={onReplayLaunch}
-            title="Replay orbital flyby"
-            aria-label="Replay orbit"
+            title="Replay intro"
+            aria-label="Replay intro"
             className="obs-btn-ghost ml-1 inline-flex items-center gap-1.5 px-3 py-1 text-xs text-muted hover:text-ink"
           >
             <RotateCw size={12} strokeWidth={1.5} aria-hidden="true" />
-            Replay orbit
+            Replay intro
           </button>
         </div>
 

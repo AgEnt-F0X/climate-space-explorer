@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 
 export interface SpaceScene3DProps {
   mode: 'city' | 'earth-sun' | 'asteroids' | 'csv';
@@ -25,8 +23,9 @@ const DEFAULT_ZOOM = 5.4;
 const MIN_ZOOM = 3.1;
 const MAX_ZOOM = 9.0;
 const EARTH_RADIUS = 1.45;
-const INTRO_DURATION_MS = 2200;
+const INTRO_DURATION_MS = 1500;
 
+const easeOutQuint = (t: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 5);
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
 const easeInOutCubic = (t: number) => {
   const x = Math.max(0, Math.min(1, t));
@@ -304,75 +303,6 @@ function buildOrbitEllipse(
   loop.rotation.x = tiltX;
   loop.rotation.z = tiltZ;
   return { obj: loop, points: pts };
-}
-
-function disposeObjectTree(obj: THREE.Object3D): void {
-  obj.traverse((child) => {
-    if ((child as THREE.Mesh).isMesh) {
-      const mesh = child as THREE.Mesh;
-      mesh.geometry?.dispose();
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const m of mats) {
-        if (!m) continue;
-        for (const value of Object.values(m)) {
-          if (value && typeof value === 'object' && 'isTexture' in value && (value as THREE.Texture).isTexture) {
-            (value as THREE.Texture).dispose();
-          }
-        }
-        m.dispose();
-      }
-    }
-  });
-}
-
-function buildSatellite(): {
-  group: THREE.Group;
-  beaconMat: THREE.MeshBasicMaterial;
-  geos: THREE.BufferGeometry[];
-  mats: THREE.Material[];
-} {
-  const geos: THREE.BufferGeometry[] = [];
-  const mats: THREE.Material[] = [];
-  const group = new THREE.Group();
-
-  const busGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.068, 6);
-  const busMat = new THREE.MeshStandardMaterial({ color: 0xeef4fc, metalness: 0.85, roughness: 0.25 });
-  group.add(new THREE.Mesh(busGeo, busMat));
-  geos.push(busGeo);
-  mats.push(busMat);
-
-  const wingGeo = new THREE.BoxGeometry(0.16, 0.004, 0.042);
-  const wingMat = new THREE.MeshStandardMaterial({
-    color: 0x2563eb,
-    metalness: 0.6,
-    roughness: 0.25,
-    emissive: 0x1e3a8a,
-    emissiveIntensity: 0.5,
-  });
-  const leftWing = new THREE.Mesh(wingGeo, wingMat);
-  leftWing.position.x = -0.11;
-  const rightWing = new THREE.Mesh(wingGeo, wingMat);
-  rightWing.position.x = 0.11;
-  group.add(leftWing, rightWing);
-  geos.push(wingGeo);
-  mats.push(wingMat);
-
-  const beaconGeo = new THREE.SphereGeometry(0.014, 10, 10);
-  const beaconMat = new THREE.MeshBasicMaterial({ color: 0x5cc8ff });
-  const beacon = new THREE.Mesh(beaconGeo, beaconMat);
-  beacon.position.y = 0.045;
-  group.add(beacon);
-  geos.push(beaconGeo);
-  mats.push(beaconMat);
-
-  const trailGeo = new THREE.BufferGeometry();
-  trailGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.04, 0, 0, -0.28], 3));
-  const trailMat = new THREE.LineBasicMaterial({ color: 0x5cc8ff, transparent: true, opacity: 0.55 });
-  group.add(new THREE.Line(trailGeo, trailMat));
-  geos.push(trailGeo);
-  mats.push(trailMat);
-
-  return { group, beaconMat, geos, mats };
 }
 
 function FallbackBackdrop({ mode, horizonMode }: { mode: SpaceScene3DProps['mode']; horizonMode: boolean }) {
@@ -701,79 +631,13 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     };
     positionReticle(propsRef.current.lat ?? DEFAULT_LAT, propsRef.current.lon ?? DEFAULT_LON);
 
-    // ─── Orbital NASA ISS (with instant procedural satellite fallback) ───
-    const issRoot = new THREE.Group();
-    const proceduralSat = buildSatellite();
-    issRoot.add(proceduralSat.group);
-    scene.add(issRoot);
-
-    const satOrbit = buildOrbitEllipse(1.88, 1.74, 0.42, -0.24, 0x5cc8ff, 0.28, false);
-    earthGroup.add(satOrbit.obj);
-
-    // Track real ISS resources for React 19 StrictMode cleanup
-    let issModelRoot: THREE.Object3D | null = null;
-    const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath('/draco/');
-    const gltfLoader = new GLTFLoader();
-    gltfLoader.setDRACOLoader(dracoLoader);
-
-    gltfLoader.load(
-      '/models/iss.glb',
-      (gltf) => {
-        if (disposed) {
-          disposeObjectTree(gltf.scene);
-          return;
-        }
-        const model = gltf.scene || gltf.scenes[0];
-        if (!model) return;
-
-        // Normalize bounding box to exact unit size (1.0) centered at origin
-        const box = new THREE.Box3().setFromObject(model);
-        const center = box.getCenter(new THREE.Vector3());
-        const size = box.getSize(new THREE.Vector3());
-        const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        model.position.sub(center);
-
-        // Gently boost metallic/solar-array readability under directional sunlight
-        model.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh) {
-            const mesh = child as THREE.Mesh;
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            for (const m of mats) {
-              if (m && 'envMapIntensity' in m) {
-                const std = m as THREE.MeshStandardMaterial;
-                std.roughness = Math.min(0.65, std.roughness ?? 0.5);
-              }
-            }
-          }
-        });
-
-        const normalized = new THREE.Group();
-        normalized.add(model);
-        normalized.scale.setScalar(1 / maxDim);
-        // Slight artistic roll so solar arrays catch sunlight dramatically
-        normalized.rotation.set(0.22, Math.PI * 0.35, -0.14);
-
-        issModelRoot = normalized;
-        proceduralSat.group.visible = false;
-        issRoot.add(normalized);
-        if (prefersReduced) renderer.render(scene, camera);
-      },
-      undefined,
-      () => {
-        // Silent fallback: keep proceduralSat visible
-      },
-    );
-
     const createdGeos: THREE.BufferGeometry[] = [
       starGeo, earthGeo, haloGeo,
       coreDotGeo, ringInnerGeo, ringOuterGeo, tickGeo, hoverRingGeo,
-      satOrbit.obj.geometry, ...proceduralSat.geos,
     ];
     const createdMats: THREE.Material[] = [
       starMat, earthMat, haloMat,
       coreDotMat, ringInnerMat, ringOuterMat, tickMat, hoverRingMat,
-      satOrbit.obj.material as THREE.Material, ...proceduralSat.mats,
     ];
 
     const ambientOrbit = buildOrbitEllipse(2.38, 1.92, -0.44, 0.34, 0x5be3a0, 0.45, false);
@@ -905,22 +769,20 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       }
       introRunning = true;
       introStartMs = performance.now();
-      satOrbit.obj.visible = false;
-      (satOrbit.obj.material as THREE.LineBasicMaterial).opacity = 0;
     };
 
     finishIntroRef.current = () => {
       if (!introRunning) return;
       introRunning = false;
+      const p = propsRef.current;
       stars.visible = true;
       starMat.opacity = 0.85;
       earthGroup.visible = true;
-      earthGroup.scale.setScalar(propsRef.current.horizonMode ? 1.4 : 1.0);
-      earthGroup.position.set(0, propsRef.current.horizonMode ? -2.35 : 0.22, 0);
+      earthGroup.scale.setScalar(p.horizonMode ? 1.4 : 1.0);
+      earthGroup.position.set(0, p.horizonMode ? -2.35 : 0.22, 0);
       haloUniforms.uCenter.value.copy(earthGroup.position);
       haloUniforms.uRadius.value = EARTH_RADIUS * earthGroup.scale.x;
-      (satOrbit.obj.material as THREE.LineBasicMaterial).opacity = 0.28;
-      camera.position.set(0, 0, propsRef.current.horizonMode ? 5.2 : targetZoomRef.current);
+      camera.position.set(0, 0, p.horizonMode ? 5.2 : targetZoomRef.current);
       camera.lookAt(0, 0, 0);
     };
 
@@ -1167,19 +1029,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
     };
 
-    const ISS_ORBIT_SCALE = 0.28; // Live orbiting ISS scale relative to Earth (radius 1.45)
-    const ISS_HERO_SCALE = 0.56;  // Dramatic close-pass scale during the first 0.9s flyby
-
-    const getOrbitPose = (tSec: number): { pos: THREE.Vector3; ahead: THREE.Vector3 } => {
-      const len = satOrbit.points.length;
-      const phase = ((tSec * 0.2) % (Math.PI * 2)) / (Math.PI * 2);
-      const idx = Math.floor(phase * len) % len;
-      const nextIdx = (idx + 3) % len;
-      const pos = satOrbit.points[idx].clone().applyEuler(satOrbit.obj.rotation).add(earthGroup.position);
-      const ahead = satOrbit.points[nextIdx].clone().applyEuler(satOrbit.obj.rotation).add(earthGroup.position);
-      return { pos, ahead };
-    };
-
     const applySceneState = (dt: number, nowMs: number, instant = false) => {
       const p = propsRef.current;
       const lerp = instant ? 1 : Math.min(1, dt * 4.2);
@@ -1191,15 +1040,41 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         earthUniforms.uCloudOffset.value += dt * 0.0012;
       }
 
-      // ─── 2.2s Low-Earth Orbit Pull-Back & Live NASA ISS Flyby ───
+      // ─── 1.5s 4K Earth Horizon Pull-Back ───
       if (introRunning) {
         const prog = Math.min(1, (nowMs - introStartMs) / INTRO_DURATION_MS);
         p.onIntroFrame?.(prog);
 
-        // Stars & Earth are visible from frame 1 (already in sunlit low-Earth orbit!)
-        stars.visible = true;
-        starMat.opacity = 0.85;
+        const pull = easeOutQuint(prog);
+
+        // Open on massive sunlit 4K Earth horizon at bottom of frame -> glide into centered Observatory globe
+        const eScale = THREE.MathUtils.lerp(2.45, 1.0, pull);
+        const eY = THREE.MathUtils.lerp(-3.22, 0.22, pull);
+        const eZ = THREE.MathUtils.lerp(-0.28, 0.0, pull);
+
         earthGroup.visible = true;
+        earthGroup.scale.setScalar(eScale);
+        earthGroup.position.set(0, eY, eZ);
+        haloUniforms.uCenter.value.copy(earthGroup.position);
+        haloUniforms.uRadius.value = EARTH_RADIUS * eScale;
+
+        // Subtle continental rotation settling cleanly onto the active city
+        const startRotY = initialRot.y - 0.18;
+        earthSpinner.rotation.x = THREE.MathUtils.lerp(initialRot.x + 0.08, initialRot.x, pull);
+        earthSpinner.rotation.y = THREE.MathUtils.lerp(startRotY, initialRot.y, pull);
+
+        // Camera glides smoothly backward from low-Earth orbit to DEFAULT_ZOOM
+        camera.position.set(
+          0,
+          THREE.MathUtils.lerp(0.18, 0, pull),
+          THREE.MathUtils.lerp(3.65, DEFAULT_ZOOM, pull),
+        );
+        camera.lookAt(0, THREE.MathUtils.lerp(0.08, 0, pull), 0);
+
+        stars.visible = true;
+        starMat.opacity = THREE.MathUtils.lerp(0.45, 0.85, pull);
+
+        // Keep Observatory overlays quiet until pull-back finishes
         reticleGroup.visible = false;
         ambientOrbit.obj.visible = false;
         sunGroup.visible = false;
@@ -1208,82 +1083,17 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         csvGroup.visible = false;
         updateProjectedCallout(true);
 
-        // Beat 1 (0.00 -> 0.36): Hold close on backlit 4K Earth horizon as ISS sweeps across foreground
-        // Beat 2 (0.36 -> 0.92): Smooth weighted pull-back from horizon into centered Observatory globe
-        const pullT = easeInOutCubic(Math.max(0, (prog - 0.32) / 0.64));
-        const eScale = THREE.MathUtils.lerp(2.45, 1.0, pullT);
-        const eY = THREE.MathUtils.lerp(-3.18, 0.22, pullT);
-        const eZ = THREE.MathUtils.lerp(-0.32, 0.0, pullT);
-
-        earthGroup.scale.setScalar(eScale);
-        earthGroup.position.set(0, eY, eZ);
-        haloUniforms.uCenter.value.copy(earthGroup.position);
-        haloUniforms.uRadius.value = EARTH_RADIUS * eScale;
-
-        // Gently rotate Earth into the active city's facing angle as we pull back
-        const introRotY = initialRot.y - (1 - pullT) * 0.22;
-        earthSpinner.rotation.x = THREE.MathUtils.lerp(earthSpinner.rotation.x, initialRot.x, 0.14);
-        earthSpinner.rotation.y = THREE.MathUtils.lerp(earthSpinner.rotation.y, introRotY, 0.14);
-
-        // Smooth camera glide from low orbit out to DEFAULT_ZOOM (5.4)
-        camera.position.set(
-          THREE.MathUtils.lerp(-0.18, 0, pullT),
-          THREE.MathUtils.lerp(0.24, 0, pullT),
-          THREE.MathUtils.lerp(3.55, DEFAULT_ZOOM, pullT),
-        );
-        camera.lookAt(0, THREE.MathUtils.lerp(0.14, 0, pullT), 0);
-
-        // Fade in the thin orbital track right as the ISS merges onto it (0.58 -> 0.94)
-        const orbitLineMat = satOrbit.obj.material as THREE.LineBasicMaterial;
-        const orbitFade = THREE.MathUtils.clamp((prog - 0.58) / 0.36, 0, 1);
-        satOrbit.obj.visible = orbitFade > 0.01;
-        orbitLineMat.opacity = orbitFade * 0.28;
-
-        // ISS Trajectory: Foreground hero sweep -> seamless Bezier merge directly onto live orbit pose!
-        issRoot.visible = true;
-        const livePose = getOrbitPose(elapsed);
-
-        if (prog < 0.45) {
-          // Smooth sunlit foreground flyby across the glowing Earth limb
-          const flyT = easeOutCubic(prog / 0.45);
-          const fx = THREE.MathUtils.lerp(-1.85, 0.35, flyT);
-          const fy = THREE.MathUtils.lerp(0.58, 0.28, flyT) + Math.sin(flyT * Math.PI) * 0.08;
-          const fz = THREE.MathUtils.lerp(1.45, 1.15, flyT);
-          issRoot.position.set(fx, fy, fz);
-          issRoot.scale.setScalar(THREE.MathUtils.lerp(ISS_HERO_SCALE * 1.08, ISS_HERO_SCALE, flyT));
-          issRoot.rotation.set(
-            THREE.MathUtils.lerp(0.25, 0.12, flyT),
-            THREE.MathUtils.lerp(-0.45, 0.15, flyT),
-            THREE.MathUtils.lerp(-0.12, -0.05, flyT),
-          );
-        } else {
-          // Seamless curved insertion from end of hero sweep directly onto livePose.pos
-          const mergeT = easeInOutCubic((prog - 0.45) / 0.55);
-          const startPos = new THREE.Vector3(0.35, 0.28, 1.15);
-          const midArc = startPos.clone().lerp(livePose.pos, 0.5);
-          midArc.y += 0.35 * (1 - mergeT);
-          midArc.z += 0.25 * (1 - mergeT);
-
-          // Quadratic Bezier: (1-t)^2*P0 + 2(1-t)t*P1 + t^2*P2
-          const inv = 1 - mergeT;
-          issRoot.position.set(
-            inv * inv * startPos.x + 2 * inv * mergeT * midArc.x + mergeT * mergeT * livePose.pos.x,
-            inv * inv * startPos.y + 2 * inv * mergeT * midArc.y + mergeT * mergeT * livePose.pos.y,
-            inv * inv * startPos.z + 2 * inv * mergeT * midArc.z + mergeT * mergeT * livePose.pos.z,
-          );
-          issRoot.scale.setScalar(THREE.MathUtils.lerp(ISS_HERO_SCALE, ISS_ORBIT_SCALE, mergeT));
-          issRoot.lookAt(livePose.ahead);
-        }
-
         if (prog >= 1) {
           introRunning = false;
-          orbitLineMat.opacity = 0.28;
           earthGroup.scale.setScalar(1);
           earthGroup.position.set(0, 0.22, 0);
           haloUniforms.uCenter.value.copy(earthGroup.position);
           haloUniforms.uRadius.value = EARTH_RADIUS;
+          earthSpinner.rotation.x = initialRot.x;
+          earthSpinner.rotation.y = initialRot.y;
           camera.position.set(0, 0, DEFAULT_ZOOM);
           camera.lookAt(0, 0, 0);
+          starMat.opacity = 0.85;
           p.onIntroComplete?.();
         }
         return;
@@ -1301,9 +1111,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       }
 
       reticleGroup.visible = p.mode === 'city';
-      issRoot.visible = (p.mode === 'city' || p.mode === 'asteroids') && !p.horizonMode;
-      satOrbit.obj.visible = p.mode === 'city' || p.mode === 'asteroids';
-      (satOrbit.obj.material as THREE.LineBasicMaterial).opacity = 0.28;
       ambientOrbit.obj.visible = p.mode !== 'asteroids';
 
       // B2: Smooth cross-fade for dataset-specific 3D layers
@@ -1427,14 +1234,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         ringOuterMat.opacity = prefersReduced ? 0.7 : 0.35 + (1.12 - pOuter) * 0.9;
       }
 
-      if (issRoot.visible) {
-        const pose = getOrbitPose(elapsed);
-        issRoot.position.copy(pose.pos);
-        issRoot.scale.setScalar(ISS_ORBIT_SCALE);
-        issRoot.lookAt(pose.ahead);
-        proceduralSat.beaconMat.color.setHex(Math.sin(elapsed * 5) > 0 ? 0xeef4fc : 0x5cc8ff);
-      }
-
       if (ambientOrbit.obj.visible) {
         const idx = Math.floor((((elapsed * 0.17 + 2.8) % (Math.PI * 2)) / (Math.PI * 2)) * ambientOrbit.points.length);
         ambientNode.position.copy(ambientOrbit.points[Math.abs(idx) % ambientOrbit.points.length]);
@@ -1516,8 +1315,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       loadedRealTex?.dispose();
       loadedCloudTex?.dispose();
       sunGlowTex.dispose();
-      if (issModelRoot) disposeObjectTree(issModelRoot);
-      dracoLoader.dispose();
       for (const geo of createdGeos) geo.dispose();
       for (const mat of createdMats) mat.dispose();
       renderer.dispose();

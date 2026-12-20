@@ -632,3 +632,9 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - `npx vitest run --reporter=dot` → **140 passed / 140** (11 files, 5.33 s).
 - `npm run build` → OK (`index` `411.69 kB` / `133.37 kB` gzip, CSS `44.14 kB` / `8.46 kB` gzip; lazy `SpaceScene3D` `671.57 kB` / `174.08 kB` gzip, `asteroids-cad` `306.79 kB` / `96.37 kB` gzip, `csvImport` `25.38 kB` / `9.80 kB` gzip).
 - Zero frozen-file edits. No browser automation run.
+
+## Phase 14 — Clean 1.5s 4K Earth Horizon Pull-Back
+- Removed `public/models` (`iss.glb`) and `public/draco` decoder assets, plus all leftover `GLTFLoader`/`DRACOLoader`/ISS/satellite/launch code in `src/components/SpaceScene3D.tsx` (kept clean `ambientOrbit` ring + beacon dot).
+- Replaced the intro sequence with a 1.5s `easeOutQuint` 4K Earth horizon pull-back from low-Earth orbit to `DEFAULT_ZOOM` while preserving shader, textures, orbit drag, zoom, parallax, mode transitions, and city raycasting.
+- Replaced `src/components/OrbitalIntro.tsx` with a minimal dissolving title overlay + `Skip` button, updated `src/components/ControlStrip.tsx` labels to `Replay intro`, and tuned `playLaunchAudio()` in `src/utils/spaceAudio.ts` to a soft 1.4s chord swell.
+- Checks: `tsc --noEmit` ok, `vitest` 140/140 passed (11 files), `build` ok (`SpaceScene3D-B8mZ_A3-.js` 570.20 kB / gzip 145.25 kB).

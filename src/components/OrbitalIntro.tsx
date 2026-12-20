@@ -26,15 +26,9 @@ interface Props {
   onSkip: () => void;
 }
 
-/**
- * Minimal Low-Earth Orbit intro overlay.
- * Zero React setState inside rAF: all per-frame updates mutate DOM refs directly.
- */
 export function OrbitalIntro({ active, progressListenerRef, onSkip }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const hudRef = useRef<HTMLDivElement>(null);
-  const phaseRef = useRef<HTMLSpanElement>(null);
-  const barRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!active) {
@@ -43,30 +37,23 @@ export function OrbitalIntro({ active, progressListenerRef, onSkip }: Props) {
     }
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onSkip();
+      if (e.key === 'Escape' || e.key === ' ') onSkip();
     };
     window.addEventListener('keydown', onKey);
 
     const updateDom = (p: number) => {
       const c = Math.max(0, Math.min(1, p));
-
-      if (phaseRef.current) {
-        phaseRef.current.textContent =
-          c < 0.45 ? 'ISS orbital pass · 420 km' : 'Acquiring global observatory';
+      if (titleRef.current) {
+        // Gentle entrance 0.0 -> 0.22, calm hold, smooth dissolve 0.55 -> 0.88
+        const fadeIn = Math.min(1, c / 0.22);
+        const fadeOut = c < 0.55 ? 1 : Math.max(0, 1 - (c - 0.55) / 0.33);
+        const opacity = fadeIn * fadeOut;
+        const shiftY = (1 - fadeIn) * 8 - (1 - fadeOut) * 10;
+        titleRef.current.style.opacity = opacity.toFixed(3);
+        titleRef.current.style.transform = `translate3d(0, ${shiftY.toFixed(1)}px, 0)`;
       }
-
-      if (barRef.current) {
-        barRef.current.style.transform = `scaleX(${c.toFixed(3)})`;
-      }
-
-      // Smooth fade-out over 0.78 -> 0.96 into live Observatory UI
-      if (hudRef.current) {
-        const fade = c < 0.78 ? 1 : Math.max(0, 1 - (c - 0.78) / 0.18);
-        hudRef.current.style.opacity = fade.toFixed(3);
-      }
-
       if (rootRef.current) {
-        rootRef.current.style.pointerEvents = c >= 0.8 ? 'none' : 'auto';
+        rootRef.current.style.pointerEvents = c >= 0.72 ? 'none' : 'auto';
       }
     };
 
@@ -84,45 +71,33 @@ export function OrbitalIntro({ active, progressListenerRef, onSkip }: Props) {
   return (
     <div
       ref={rootRef}
-      className="fixed inset-0 z-50 flex flex-col justify-between p-5 select-none md:p-7"
+      onClick={onSkip}
+      className="fixed inset-0 z-50 flex flex-col items-center justify-start pt-[16vh] select-none"
       role="dialog"
-      aria-label="Orbital flyby intro"
+      aria-label="Observatory opening view"
     >
       <div
-        ref={hudRef}
-        className="pointer-events-none flex h-full flex-col justify-between transition-opacity duration-200"
+        ref={titleRef}
+        className="pointer-events-none text-center"
+        style={{ opacity: 0, willChange: 'transform, opacity' }}
       >
-        <div className="flex items-start justify-between gap-4">
-          <div className="rounded-xl border border-white/10 bg-[#14171f]/88 px-4 py-2.5 backdrop-blur-md">
-            <p className="text-sm font-medium text-[#f2f3f5]">Climate × Space</p>
-            <p className="mt-0.5 font-mono text-xs text-[#8a92a4]">
-              <span ref={phaseRef}>ISS orbital pass · 420 km</span>
-            </p>
-          </div>
-
-          <div className="flex items-center gap-4 rounded-xl border border-white/10 bg-[#14171f]/88 px-4 py-2.5 text-right font-mono text-xs backdrop-blur-md tabular-nums">
-            <span className="text-[#8a92a4]">420 km</span>
-            <span className="border-l border-white/10 pl-4 text-[#8a92a4]">7.66 km/s</span>
-          </div>
-        </div>
-
-        <div className="mx-auto w-full max-w-md">
-          <div className="h-[2px] w-full overflow-hidden rounded-full bg-white/10">
-            <div
-              ref={barRef}
-              className="h-full w-full origin-left rounded-full bg-[#f2f3f5]/80"
-              style={{ transform: 'scaleX(0)' }}
-            />
-          </div>
-        </div>
+        <p className="font-mono text-xs tracking-[0.14em] text-[#9ca3b5]">
+          Earth &amp; orbital observatory
+        </p>
+        <h1 className="mt-2 text-3xl font-medium tracking-[-0.025em] text-[#f2f3f5] sm:text-4xl">
+          Climate × Space
+        </h1>
       </div>
 
       <button
         type="button"
-        onClick={onSkip}
-        className="obs-btn-ghost pointer-events-auto fixed right-6 bottom-6 z-10 text-xs"
+        onClick={(e) => {
+          e.stopPropagation();
+          onSkip();
+        }}
+        className="pointer-events-auto fixed right-6 bottom-6 rounded-lg border border-white/10 bg-[#14171f]/85 px-3 py-1.5 text-xs font-medium text-[#a3a8b8] transition-colors hover:border-white/20 hover:text-[#f2f3f5]"
       >
-        Skip intro
+        Skip
       </button>
     </div>
   );

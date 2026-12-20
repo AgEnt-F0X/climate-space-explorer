@@ -46,51 +46,37 @@ export function playTelemetryTick(): void {
   }
 }
 
-/** Subtle 2.2s orbital synth swell + soft harmonic lock chime (opt-in only). */
+/** Soft 1.4s ambient orbital chord swell (opt-in only). */
 export function playLaunchAudio(): void {
   try {
     const ctx = getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // 1. Low-pass filtered sine/triangle fifth pad (110 Hz + 165 Hz)
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(380, now);
+    filter.frequency.setValueAtTime(420, now);
     filter.connect(ctx.destination);
 
     const padGain = ctx.createGain();
     padGain.gain.setValueAtTime(0.0001, now);
-    padGain.gain.linearRampToValueAtTime(0.024, now + 0.6);
-    padGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.0);
+    padGain.gain.linearRampToValueAtTime(0.022, now + 0.35);
+    padGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.4);
     padGain.connect(filter);
 
-    const padSpecs: { freq: number; type: OscillatorType }[] = [
+    const chord: { freq: number; type: OscillatorType }[] = [
       { freq: 110, type: 'sine' },
-      { freq: 165, type: 'triangle' },
+      { freq: 164.81, type: 'triangle' },
+      { freq: 220, type: 'sine' },
     ];
-    for (const spec of padSpecs) {
+    for (const note of chord) {
       const osc = ctx.createOscillator();
-      osc.type = spec.type;
-      osc.frequency.setValueAtTime(spec.freq, now);
+      osc.type = note.type;
+      osc.frequency.setValueAtTime(note.freq, now);
       osc.connect(padGain);
       osc.start(now);
-      osc.stop(now + 2.05);
+      osc.stop(now + 1.45);
     }
-
-    // 2. Soft harmonic lock chime (440 Hz -> 660 Hz) at t + 1.6s
-    const chimeOsc = ctx.createOscillator();
-    const chimeGain = ctx.createGain();
-    chimeOsc.type = 'sine';
-    chimeOsc.frequency.setValueAtTime(440, now + 1.6);
-    chimeOsc.frequency.exponentialRampToValueAtTime(660, now + 1.85);
-    chimeGain.gain.setValueAtTime(0.0001, now + 1.6);
-    chimeGain.gain.linearRampToValueAtTime(0.018, now + 1.64);
-    chimeGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.2);
-    chimeOsc.connect(chimeGain);
-    chimeGain.connect(ctx.destination);
-    chimeOsc.start(now + 1.6);
-    chimeOsc.stop(now + 2.22);
   } catch {
     // Silent fallback
   }

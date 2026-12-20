@@ -26,54 +26,59 @@ export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel =
 
   return (
     <g>
-      {yTicks.map((tick) => (
-        <g key={`y-${tick}`}>
-          <line
-            x1={plot.x}
-            x2={plot.x + plot.w}
-            y1={yLeft(tick)}
-            y2={yLeft(tick)}
-            stroke="#ffffff"
-            strokeOpacity={compact ? 0.04 : 0.05}
-          />
-          <text
-            x={plot.x - 6}
-            y={yLeft(tick)}
-            textAnchor="end"
-            dominantBaseline="middle"
-            fontSize={compact ? 10 : TICK_FONT}
-            fill="#71717a"
-            className="font-mono"
-          >
-            {formatY(tick)}
-          </text>
-        </g>
-      ))}
+      {yTicks.map((tick) => {
+        const py = yLeft(tick);
+        const onBaseline = Math.abs(py - bottom) < 2;
+        return (
+          <g key={`y-${tick}`}>
+            {!onBaseline && (
+              <line
+                x1={plot.x}
+                x2={plot.x + plot.w}
+                y1={py}
+                y2={py}
+                stroke="rgba(255,255,255,0.06)"
+                strokeDasharray="2 4"
+              />
+            )}
+            <text
+              x={plot.x - 10}
+              y={py}
+              textAnchor="end"
+              dominantBaseline="middle"
+              fontSize={compact ? 10 : TICK_FONT}
+              fill="#8a92a4"
+              className="font-mono tabular-nums"
+            >
+              {formatY(tick)}
+            </text>
+          </g>
+        );
+      })}
 
       {xTicks.map((tick) => (
         <text
           key={`x-${tick}`}
           x={x(tick)}
-          y={bottom + (compact ? 14 : 18)}
+          y={bottom + (compact ? 15 : 19)}
           textAnchor="middle"
           fontSize={compact ? 10 : TICK_FONT}
-          fill="#71717a"
-          className="font-mono"
+          fill="#8a92a4"
+          className="font-mono tabular-nums"
         >
           {formatX(tick)}
         </text>
       ))}
 
-      {/* Hairline axis lines */}
-      <line x1={plot.x} x2={plot.x + plot.w} y1={bottom} y2={bottom} stroke="rgba(255,255,255,0.1)" />
-      <line x1={plot.x} x2={plot.x} y1={plot.y - (compact ? 0 : 6)} y2={bottom} stroke="rgba(255,255,255,0.1)" />
+      {/* Spine-free horizontal baseline only */}
+      <line x1={plot.x} x2={plot.x + plot.w} y1={bottom} y2={bottom} stroke="rgba(255,255,255,0.10)" />
 
       {!compact && (
         <>
-          <text x={plot.x} y={plot.y - 32} fontSize={11} fill="#a1a1aa" className="font-mono">
+          <text x={plot.x} y={plot.y - 32} fontSize={11} fill="#9ca3b5" className="font-mono">
             {leftLabel}
           </text>
-          <text x={plot.x + plot.w} y={height - 4} textAnchor="end" fontSize={11} fill="#71717a" className="font-mono">
+          <text x={plot.x + plot.w} y={height - 4} textAnchor="end" fontSize={11} fill="#8a92a4" className="font-mono">
             {xLabel}
           </text>
         </>
@@ -83,18 +88,19 @@ export const Axes = memo(function Axes({ scales, leftLabel, rightLabel, xLabel =
         yRight.ticks(compact ? 3 : 5).map((tick) => (
           <text
             key={`yr-${tick}`}
-            x={plot.x + plot.w + 6}
+            x={plot.x + plot.w + 10}
             y={yRight(tick)}
             textAnchor="start"
             dominantBaseline="middle"
             fontSize={compact ? 10 : TICK_FONT}
-            className="fill-solar font-mono"
+            fill="#e5a94c"
+            className="font-mono tabular-nums"
           >
             {yRight.tickFormat(compact ? 3 : 5, undefined)(tick)}
           </text>
         ))}
       {!compact && yRight && rightLabel && (
-        <text x={plot.x + plot.w} y={plot.y - 32} textAnchor="end" fontSize={11} className="fill-solar font-mono">
+        <text x={plot.x + plot.w} y={plot.y - 32} textAnchor="end" fontSize={11} fill="#e5a94c" className="font-mono">
           {rightLabel}
         </text>
       )}

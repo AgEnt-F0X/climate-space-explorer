@@ -7,8 +7,8 @@ interface Props {
   scales: Scales;
 }
 
-const CLOSE_COLOR = '#f43f5e'; // passes closer than the Moon: highlighted
-const FAR_COLOR = '#38bdf8';
+const CLOSE_COLOR = '#e5484d'; // passes closer than the Moon: toned semantic highlight
+const FAR_COLOR = '#5cc8ff';
 
 /**
  * One circle per close approach: x = date, y = miss distance, area ∝ estimated diameter.
@@ -23,18 +23,45 @@ export const BubbleChart = memo(function BubbleChart({ series, scales }: Props) 
     <g>
       {moonLine >= plot.y && moonLine <= plot.y + plot.h && (
         <g pointerEvents="none">
+          <rect
+            x={plot.x}
+            y={moonLine}
+            width={plot.w}
+            height={Math.max(0, plot.y + plot.h - moonLine)}
+            fill={CLOSE_COLOR}
+            fillOpacity={0.05}
+          />
           <line
             x1={plot.x}
             x2={plot.x + plot.w}
             y1={moonLine}
             y2={moonLine}
-            stroke="#f1f5f9"
-            strokeOpacity={0.35}
-            strokeDasharray="4 5"
+            stroke="rgba(255,255,255,0.22)"
+            strokeDasharray="3 4"
           />
-          <text x={plot.x + 6} y={moonLine - 5} fontSize={11} className="fill-muted">
-            1 LD · the Moon&apos;s distance
-          </text>
+          <g transform={`translate(${plot.x + 6} ${moonLine - 18})`}>
+            <rect
+              x={0}
+              y={0}
+              width={132}
+              height={16}
+              rx={4}
+              fill="#1a1d26"
+              fillOpacity={0.92}
+              stroke="rgba(255,255,255,0.10)"
+              strokeWidth={1}
+            />
+            <text
+              x={8}
+              y={8}
+              dominantBaseline="central"
+              fontSize={10}
+              fill="#a3a8b8"
+              className="font-mono"
+            >
+              1 LD · Moon&apos;s orbit
+            </text>
+          </g>
         </g>
       )}
 
@@ -49,9 +76,9 @@ export const BubbleChart = memo(function BubbleChart({ series, scales }: Props) 
               cy={yLeft(point.y)}
               r={radius}
               fill={close ? CLOSE_COLOR : FAR_COLOR}
-              fillOpacity={close ? 0.72 : 0.24}
-              stroke={close ? CLOSE_COLOR : '#7dd3fc'}
-              strokeOpacity={close ? 0.85 : 0.22}
+              fillOpacity={close ? 0.68 : 0.22}
+              stroke={close ? CLOSE_COLOR : FAR_COLOR}
+              strokeOpacity={close ? 0.85 : 0.28}
               strokeWidth={0.6}
             />
           );

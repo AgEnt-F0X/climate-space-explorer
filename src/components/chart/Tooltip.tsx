@@ -5,6 +5,7 @@ export interface TooltipRow {
   label: string;
   value: string;
   highlight?: boolean;
+  color?: string;
 }
 
 interface Props {
@@ -37,16 +38,27 @@ export function Tooltip({ title, subtitle, rows, x, y, chartWidth }: Props) {
     <div
       ref={ref}
       role="status"
-      className="pointer-events-none absolute z-20 w-max max-w-[min(300px,calc(100%-16px))] border border-white/20 bg-[#050810]/95 px-3 py-2 text-xs shadow-[0_14px_38px_rgba(0,0,0,0.8)]"
+      className="pointer-events-none absolute z-20 w-max max-w-[min(300px,calc(100%-16px))] rounded-xl border border-white/12 bg-[#14171f]/96 px-3.5 py-2.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_36px_rgba(0,0,0,0.65)]"
       style={{ left: x, top: y, transform: `translateY(${flipY ? '12px' : 'calc(-100% + 12px)'})` }}
     >
-      <p className="font-mono text-[11px] text-muted">{title}</p>
-      {subtitle && <p className="mt-0.5 font-semibold text-ink">{subtitle}</p>}
-      <dl className="mt-1 space-y-0.5">
+      <div className="mb-1.5 border-b border-white/8 pb-1.5">
+        <p className="font-mono text-[11px] font-medium text-[#a3a8b8] tabular-nums">{title}</p>
+        {subtitle && <p className="mt-0.5 font-semibold text-[#f2f3f5]">{subtitle}</p>}
+      </div>
+      <dl className="space-y-1">
         {rows.map((row) => (
-          <div key={row.label} className="flex items-baseline justify-between gap-4">
-            <dt className="whitespace-nowrap text-muted">{row.label}</dt>
-            <dd className={`text-right font-mono tabular-nums ${row.highlight ? 'font-semibold text-accent' : 'text-ink'}`}>
+          <div key={row.label} className="flex items-center justify-between gap-4">
+            <dt className="flex items-center gap-1.5 whitespace-nowrap text-[#a3a8b8]">
+              {row.color && (
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: row.color }}
+                />
+              )}
+              {row.label}
+            </dt>
+            <dd className={`text-right font-mono tabular-nums ${row.highlight ? 'font-semibold text-accent' : 'text-[#f2f3f5]'}`}>
               {row.value}
             </dd>
           </div>

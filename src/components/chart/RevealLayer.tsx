@@ -1,7 +1,8 @@
 import { memo, useId } from 'react';
 import type { DataPoint, ScienceDataset, Series, SketchResult } from '../../../shared/types';
 import { buildGapPolygons } from '../../hooks/useSketch';
-import { areaPath, linePath, type Scales } from '../../utils/chartMath';
+import type { Scales } from '../../utils/chartMath';
+import { monotoneAreaPath, monotoneLinePath } from './smoothPath';
 
 interface Props {
   dataset: ScienceDataset;
@@ -38,14 +39,14 @@ export const RevealLayer = memo(function RevealLayer({
   const cutoffX = x(dataset.revealCutoff);
   const revealWidth = Math.max(0, plot.x + plot.w - cutoffX);
 
-  const revealedPath = linePath(revealedLinePoints, x, yLeft);
-  const revealedArea = areaPath(revealedLinePoints, x, yLeft, plot.y + plot.h);
+  const revealedPath = monotoneLinePath(revealedLinePoints, x, yLeft);
+  const revealedArea = monotoneAreaPath(revealedLinePoints, x, yLeft, plot.y + plot.h);
 
   const overlayHidden = overlaySeries
     ? overlaySeries.points.filter((p) => p.x >= dataset.revealCutoff)
     : [];
   const overlayPath =
-    overlayHidden.length > 1 && yRight ? linePath(overlayHidden, x, yRight) : '';
+    overlayHidden.length > 1 && yRight ? monotoneLinePath(overlayHidden, x, yRight) : '';
 
   const gapPolygons = buildGapPolygons(alignedPoints, actualHidden);
 
@@ -74,8 +75,8 @@ export const RevealLayer = memo(function RevealLayer({
           <polygon
             key={`${poly.direction}-${index}`}
             points={poly.points}
-            fill={poly.direction === 'over' ? '#f59e0b' : '#38bdf8'}
-            fillOpacity={0.14}
+            fill={poly.direction === 'over' ? '#e5a94c' : '#5cc8ff'}
+            fillOpacity={0.13}
             className="animate-reveal-fade"
           />
         ))}
@@ -121,13 +122,13 @@ export const RevealLayer = memo(function RevealLayer({
               x2={x(gapActual.x)}
               y1={yLeft(gapUser.y)}
               y2={yLeft(gapActual.y)}
-              stroke="#f43f5e"
+              stroke="#e5484d"
               strokeOpacity={0.75}
               strokeWidth={1.5}
               strokeDasharray="3 3"
             />
-            <circle cx={x(gapUser.x)} cy={yLeft(gapUser.y)} r={3.5} fill="#f59e0b" stroke="#060b14" strokeWidth={1.5} />
-            <circle cx={x(gapActual.x)} cy={yLeft(gapActual.y)} r={3.5} fill="#f43f5e" stroke="#060b14" strokeWidth={1.5} />
+            <circle cx={x(gapUser.x)} cy={yLeft(gapUser.y)} r={3.5} fill="#e5a94c" stroke="#0e1015" strokeWidth={1.5} />
+            <circle cx={x(gapActual.x)} cy={yLeft(gapActual.y)} r={3.5} fill="#e5484d" stroke="#0e1015" strokeWidth={1.5} />
           </g>
         )}
 

@@ -66,18 +66,18 @@ const PinMarks = memo(function PinMarks({
             {/* generous invisible hit area */}
             <circle cx={0} cy={-20} r={16} fill="transparent" />
             {/* dark casing keeps the pin readable over any data colour */}
-            <line x1={0} y1={-4} x2={0} y2={-15} stroke="#060b14" strokeWidth={4} />
-            <line x1={0} y1={-4} x2={0} y2={-15} stroke="#f43f5e" strokeWidth={1.5} />
-            <circle cx={0} cy={-22} r={open ? 11.5 : 10.5} fill="#060b14" fillOpacity={0.92} />
+            <line x1={0} y1={-4} x2={0} y2={-15} stroke="#0e1015" strokeWidth={4} />
+            <line x1={0} y1={-4} x2={0} y2={-15} stroke="#e5484d" strokeWidth={1.5} />
+            <circle cx={0} cy={-22} r={open ? 11 : 10} fill="#0e1015" fillOpacity={0.92} />
             <circle
               cx={0}
               cy={-22}
-              r={open ? 8.5 : 7}
-              fill={open ? '#f43f5e' : '#0d1626'}
-              stroke="#f43f5e"
-              strokeWidth={2}
+              r={open ? 8 : 6.5}
+              fill={open ? '#e5484d' : '#14171f'}
+              stroke="#e5484d"
+              strokeWidth={1.75}
             />
-            <circle cx={0} cy={-22} r={2.2} fill={open ? '#0d1626' : '#f43f5e'} />
+            <circle cx={0} cy={-22} r={2} fill={open ? '#14171f' : '#e5484d'} />
           </g>
         );
       })}
@@ -124,7 +124,7 @@ export function PinLayer({ pins, scales, chartWidth, chartHeight, overlaySeriesI
             ref={cardRef}
             role="dialog"
             aria-label={open.pin.title}
-            className="absolute z-30 border border-coral/50 bg-[#050810]/95 p-3 shadow-[0_18px_48px_rgba(0,0,0,0.85)]"
+            className="absolute z-30 rounded-xl border border-white/12 bg-[#14171f]/96 p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_48px_rgba(0,0,0,0.7)]"
             style={{ left, top, width: CARD_WIDTH }}
           >
             <div className="flex items-start justify-between gap-2">

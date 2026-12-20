@@ -596,3 +596,21 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - `npm run build` → OK (`index` `407.75 kB` / `132.49 kB` gzip, CSS `42.27 kB` / `8.30 kB` gzip; lazy `SpaceScene3D` `588.58 kB` / `150.41 kB` gzip, `asteroids-cad` `306.79 kB` / `96.37 kB` gzip, `csvImport` `25.38 kB` / `9.80 kB` gzip).
 - Zero frozen-file edits. No browser automation run.
 
+
+---
+
+## Phase 12 — Studio-Grade Chart Craft (`main`)
+
+**Commit:** `feat(chart): upgrade SVG charts with monotone splines, baseline average, and TradingView crosshair pills`
+
+### Built
+- **Monotone cubic spline (`src/components/chart/smoothPath.ts`):** Added Fritsch-Carlson zero-overshoot `monotoneLinePath` and `monotoneAreaPath` (`src/utils/chartMath.ts` left completely untouched).
+- **Axes, line & baseline (`Axes.tsx`, `LineChart.tsx`):** Spine-free dotted horizontal gridlines, `#8a92a4` tabular mono ticks, sentence-case captions, directional stroke luminance gradient, `0.18 → 0.045 → 0` area wash, historical mean dashed baseline with `Avg` pill, subordinate overlay stroke, ringed endpoint beacon, and direct latest-value chip (zero `drop-shadow` filters).
+- **TradingView crosshair & obsidian popover (`TooltipOverlay.tsx`, `Tooltip.tsx`):** Dual hairline crosshair, live X/Y axis pill badges, concentric active focus ring, series color swatches, `vs avg` baseline delta row, and rounded obsidian tooltip card.
+- **Supporting layers & dock (`BubbleChart.tsx`, `BirthYearMarker.tsx`, `PinLayer.tsx`, `SketchLayer.tsx`, `RevealLayer.tsx`, `ChartCanvas.tsx`, `App.tsx`):** Toned `< 1 LD` close-approach zone + pill label, obsidian `Born YYYY` pill, rounded obsidian anomaly pin card, fine dot-matrix prediction zone + monotone post-reveal sketch/reality curves, expanded compact dock padding (`left: 44`, `bottom: 22`), and borderless bottom dock chart inset (`h-[138px] lg:border-l`).
+
+### Verified
+- `node ./node_modules/typescript/bin/tsc --noEmit` → clean.
+- `npx vitest run --reporter=dot` → **140 passed / 140** (11 files, 6.45 s).
+- `npm run build` → OK (`index` `412.98 kB` / `133.87 kB` gzip, CSS `43.39 kB` / `8.41 kB` gzip; lazy `SpaceScene3D` `588.58 kB` / `150.41 kB` gzip).
+- `src/utils/chartMath.ts` and all frozen files untouched. No browser automation run.

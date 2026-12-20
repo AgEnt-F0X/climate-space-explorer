@@ -709,7 +709,7 @@ function ExplorerWorkspace({
               </div>
 
               <div
-                className="relative h-[132px] min-w-0 flex-1 rounded-[10px] border border-line bg-[#090a0d]/70 px-1 pt-1"
+                className="relative h-[138px] min-w-0 flex-1 lg:border-l lg:border-white/8 lg:pl-5"
                 title="Hover for exact values, or click Expand chart"
               >
                 <ChartCanvas

@@ -19,14 +19,31 @@ export const BirthYearMarker = memo(function BirthYearMarker({ year, scales }: P
         x2={px}
         y1={plot.y}
         y2={plot.y + plot.h}
-        stroke="#f1f5f9"
-        strokeOpacity={0.6}
-        strokeDasharray="5 5"
-        strokeWidth={1.25}
+        stroke="rgba(255,255,255,0.32)"
+        strokeDasharray="3 4"
+        strokeWidth={1.1}
       />
       <g transform={`translate(${Math.min(Math.max(px, plot.x + half), plot.x + plot.w - half)} ${plot.y - 10})`}>
-        <rect x={-half} y={-10} width={half * 2} height={20} rx={10} fill="#f1f5f9" />
-        <text x={0} y={3.5} textAnchor="middle" fontSize={11} fontWeight={600} fill="#060b14">
+        <rect
+          x={-half}
+          y={-10}
+          width={half * 2}
+          height={20}
+          rx={6}
+          fill="#1c1f28"
+          stroke="rgba(255,255,255,0.22)"
+          strokeWidth={1}
+        />
+        <text
+          x={0}
+          y={0}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize={10.5}
+          fontWeight={500}
+          fill="#eef0f5"
+          className="font-mono tabular-nums"
+        >
           Born {year}
         </text>
       </g>

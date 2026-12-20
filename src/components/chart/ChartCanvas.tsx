@@ -36,8 +36,8 @@ function buildCompactScales(
   if (width < 60 || height < 50 || points.length === 0) return null;
   const hasRight = Boolean(overlayPoints && overlayPoints.length > 0);
   const top = 10;
-  const bottom = 20;
-  const left = 40;
+  const bottom = 22;
+  const left = 44;
   const right = hasRight ? 40 : 14;
   const plot = { x: left, y: top, w: width - left - right, h: height - top - bottom };
   if (plot.w < 10 || plot.h < 10) return null;
@@ -205,6 +205,7 @@ export function ChartCanvas({ dataset, birthYear, mode, sketch, compact = false 
               overlaySeries={overlay}
               scales={scales}
               maxX={isDrawMode ? dataset.revealCutoff : undefined}
+              compact={compact}
             />
           )}
           {markerYear !== null && <BirthYearMarker year={markerYear} scales={scales} />}

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import type { DataPoint, Series } from '../../../shared/types';
 import { formatDayFromDecimalYear } from '../../datasets/dateMath';
-import { bubbleRadius, formatValue, nearestBubble, nearestByX, type Scales } from '../../utils/chartMath';
+import { bubbleRadius, formatChange, formatValue, nearestBubble, nearestByX, type Scales } from '../../utils/chartMath';
 import { Tooltip, type TooltipRow } from './Tooltip';
 
 interface HoverState {
@@ -72,6 +72,13 @@ export function TooltipOverlay({
   const { plot } = scales;
   const isBubble = series.meta.kind === 'bubble';
   const hoverWidth = maxX !== undefined ? Math.max(0, scales.x(maxX) - plot.x) : plot.w;
+
+  const meanY = useMemo(() => {
+    if (isBubble) return null;
+    const valid = series.points.filter((p) => Number.isFinite(p.y));
+    if (valid.length < 2) return null;
+    return valid.reduce((sum, p) => sum + p.y, 0) / valid.length;
+  }, [isBubble, series.points]);
 
   const update = (event: ReactPointerEvent<SVGRectElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -152,17 +159,32 @@ export function TooltipOverlay({
         {
           label: series.meta.label,
           value: formatValue(hover.point.y, series.meta.unit),
+          color: series.meta.color,
           highlight: birthYear !== null && birthYear !== undefined && birthYear === Math.round(hover.point.x),
         },
       ];
       if (hover.overlayPoint && overlaySeries) {
-        rows.push({ label: overlaySeries.meta.label, value: formatValue(hover.overlayPoint.y, overlaySeries.meta.unit) });
+        rows.push({
+          label: overlaySeries.meta.label,
+          value: formatValue(hover.overlayPoint.y, overlaySeries.meta.unit),
+          color: overlaySeries.meta.color,
+        });
       }
       if (sketchPoints && sketchPoints.length > 0) {
         const guess = nearestByX(sketchPoints, hover.point.x);
         if (guess && Math.abs(guess.x - hover.point.x) <= 0.6) {
-          rows.push({ label: 'Your guess', value: formatValue(guess.y, series.meta.unit) });
+          rows.push({
+            label: 'Your guess',
+            value: formatValue(guess.y, series.meta.unit),
+            color: '#f59e0b',
+          });
         }
+      }
+      if (meanY !== null) {
+        rows.push({
+          label: 'vs avg',
+          value: formatChange(hover.point.y - meanY, series.meta.unit),
+        });
       }
     }
   }
@@ -195,27 +217,119 @@ export function TooltipOverlay({
 
         {hover && (
           <g pointerEvents="none">
-            {!isBubble && (
-              <line
-                x1={hover.px}
-                x2={hover.px}
-                y1={plot.y}
-                y2={plot.y + plot.h}
-                stroke="#f1f5f9"
-                strokeOpacity={0.35}
-              />
-            )}
+            {!isBubble && (() => {
+              const xPillW = Math.max(38, title.length * 6.5 + 12);
+              const xPillX = Math.max(plot.x, Math.min(hover.px - xPillW / 2, plot.x + plot.w - xPillW));
+              const yText = Math.abs(hover.point.y) >= 100
+                ? String(Math.round(hover.point.y))
+                : hover.point.y.toFixed(1);
+              const yPillW = Math.max(32, yText.length * 6.2 + 10);
+              const yPillX = Math.max(2, plot.x - 4 - yPillW);
+              const yPillY = Math.max(plot.y - 8, Math.min(hover.py - 9, plot.y + plot.h - 10));
+              return (
+                <>
+                  {/* Dual hairline crosshair */}
+                  <line
+                    x1={hover.px}
+                    x2={hover.px}
+                    y1={plot.y}
+                    y2={plot.y + plot.h}
+                    stroke="rgba(255,255,255,0.22)"
+                    strokeDasharray="3 3"
+                  />
+                  <line
+                    x1={plot.x}
+                    x2={hover.px}
+                    y1={hover.py}
+                    y2={hover.py}
+                    stroke="rgba(255,255,255,0.12)"
+                    strokeDasharray="2 4"
+                  />
+
+                  {/* Live X-axis pill badge */}
+                  <g transform={`translate(${xPillX} ${plot.y + plot.h + 2})`}>
+                    <rect
+                      x={0}
+                      y={0}
+                      width={xPillW}
+                      height={17}
+                      rx={4}
+                      fill="#232732"
+                      stroke="rgba(255,255,255,0.18)"
+                      strokeWidth={1}
+                    />
+                    <text
+                      x={xPillW / 2}
+                      y={8.5}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={10}
+                      fill="#f2f3f5"
+                      className="font-mono tabular-nums"
+                    >
+                      {title}
+                    </text>
+                  </g>
+
+                  {/* Live Y-axis pill badge */}
+                  <g transform={`translate(${yPillX} ${yPillY})`}>
+                    <rect
+                      x={0}
+                      y={0}
+                      width={yPillW}
+                      height={18}
+                      rx={4}
+                      fill="#232732"
+                      stroke={series.meta.color}
+                      strokeOpacity={0.55}
+                      strokeWidth={1}
+                    />
+                    <text
+                      x={yPillW / 2}
+                      y={9}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={10}
+                      fill="#f2f3f5"
+                      className="font-mono tabular-nums"
+                    >
+                      {yText}
+                    </text>
+                  </g>
+                </>
+              );
+            })()}
             {hover.overlayY !== null && overlaySeries && (
-              <circle cx={hover.px} cy={hover.overlayY} r={4} fill={overlaySeries.meta.color} stroke="#060b14" strokeWidth={2} />
+              <circle cx={hover.px} cy={hover.overlayY} r={3.5} fill="#f2f3f5" stroke={overlaySeries.meta.color} strokeWidth={2} />
             )}
-            <circle
-              cx={hover.px}
-              cy={hover.py}
-              r={isBubble ? bubbleRadius(scales, hover.point.size) + 1.5 : 4.5}
-              fill={isBubble ? 'none' : '#f1f5f9'}
-              stroke={isBubble ? '#f1f5f9' : '#060b14'}
-              strokeWidth={1.5}
-            />
+            {isBubble ? (
+              <circle
+                cx={hover.px}
+                cy={hover.py}
+                r={bubbleRadius(scales, hover.point.size) + 1.5}
+                fill="none"
+                stroke="#f2f3f5"
+                strokeWidth={1.5}
+              />
+            ) : (
+              <>
+                <circle
+                  cx={hover.px}
+                  cy={hover.py}
+                  r={10}
+                  fill={series.meta.color}
+                  fillOpacity={0.18}
+                />
+                <circle
+                  cx={hover.px}
+                  cy={hover.py}
+                  r={4}
+                  fill="#f2f3f5"
+                  stroke={series.meta.color}
+                  strokeWidth={2}
+                />
+              </>
+            )}
           </g>
         )}
 

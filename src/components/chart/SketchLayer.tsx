@@ -1,6 +1,7 @@
 import { useId, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import type { DataPoint, ScienceDataset } from '../../../shared/types';
 import { linePath, type Scales } from '../../utils/chartMath';
+import { monotoneLinePath } from './smoothPath';
 
 interface Props {
   svgRef: RefObject<SVGSVGElement | null>;
@@ -93,7 +94,9 @@ export function SketchLayer({
   const sortedSketch = revealed
     ? [...alignedPoints].sort((a, b) => a.x - b.x)
     : rawPoints;
-  const sketchPath = linePath(sortedSketch, x, yLeft);
+  const sketchPath = revealed
+    ? monotoneLinePath(sortedSketch, x, yLeft)
+    : linePath(sortedSketch, x, yLeft);
   const tip = rawPoints.length > 0 ? rawPoints[rawPoints.length - 1] : null;
   const hiddenStartYear = cutoff + 1;
   const zoneMidX = cutoffX + zoneWidth / 2;
@@ -101,8 +104,8 @@ export function SketchLayer({
   return (
     <g data-layer="sketch">
       <defs>
-        <pattern id={hatchId} width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <line x1="0" y1="0" x2="0" y2="10" stroke="#38bdf8" strokeOpacity="0.18" strokeWidth="1.2" />
+        <pattern id={hatchId} width="12" height="12" patternUnits="userSpaceOnUse">
+          <circle cx="6" cy="6" r="0.8" fill="rgba(255,255,255,0.14)" />
         </pattern>
       </defs>
 
@@ -113,8 +116,8 @@ export function SketchLayer({
             y={plot.y}
             width={zoneWidth}
             height={plot.h}
-            fill="#38bdf8"
-            fillOpacity={revealed ? 0.02 : 0.05}
+            fill="#ffffff"
+            fillOpacity={revealed ? 0.01 : 0.025}
             pointerEvents="none"
           />
           {!revealed && (
@@ -135,10 +138,9 @@ export function SketchLayer({
         x2={cutoffX}
         y1={plot.y}
         y2={plot.y + plot.h}
-        stroke="#38bdf8"
-        strokeOpacity={0.8}
-        strokeDasharray="4 4"
-        strokeWidth={1.5}
+        stroke="rgba(255,255,255,0.28)"
+        strokeDasharray="3 4"
+        strokeWidth={1.25}
         pointerEvents="none"
       />
 
@@ -148,24 +150,15 @@ export function SketchLayer({
             x={zoneMidX}
             y={plot.y + 24}
             textAnchor="middle"
-            fontSize={10}
-            fontWeight={600}
-            className="fill-accent font-mono tracking-widest uppercase"
+            fontSize={11}
+            fontWeight={500}
+            fill="#a3a8b8"
+            className="font-mono"
           >
-            SKETCH YOUR PREDICTION →
+            {rawPoints.length === 0
+              ? `Drag across ${hiddenStartYear}–${endYear} to draw your prediction`
+              : `Predicting ${hiddenStartYear}–${endYear}`}
           </text>
-          {rawPoints.length === 0 && (
-            <text
-              x={zoneMidX}
-              y={plot.y + 42}
-              textAnchor="middle"
-              fontSize={11}
-              fill="#94a3b8"
-              className="font-mono"
-            >
-              {hiddenStartYear}–{endYear}
-            </text>
-          )}
         </g>
       )}
 

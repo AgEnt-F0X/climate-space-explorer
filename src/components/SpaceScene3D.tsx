@@ -128,22 +128,24 @@ const EARTH_FS = `
     float d = dot(N, sun);
     float lit = clamp((d + 0.24) / 1.24, 0.0, 1.0) * smoothstep(-0.14, 0.12, dg);
 
-    // Cloud layer + subtle projected cloud shadows
+    // Cloud layer + subtle projected cloud shadows (no fract() -> keeps GPU mipmaps clean)
     float cld = 0.0;
     float cs = 0.0;
     if (uHasClouds > 0.5) {
-      vec2 cuv = vec2(fract(vUv.x + uCloudOffset), vUv.y);
-      cld = texture2D(uClouds, cuv).a * 0.85 + texture2D(uClouds, cuv).r * 0.25;
-      cld = clamp(cld, 0.0, 1.0);
-      cs = texture2D(uClouds, cuv + vec2(0.0024, -0.0014)).r;
+      vec2 cuv = vec2(vUv.x + uCloudOffset, vUv.y);
+      vec4 cSample = texture2D(uClouds, cuv);
+      float rawCloud = max(cSample.r, cSample.a * cSample.r);
+      cld = smoothstep(0.22, 0.88, rawCloud) * 0.65;
+      vec4 csSample = texture2D(uClouds, cuv + vec2(0.0022, -0.0012));
+      cs = smoothstep(0.25, 0.85, max(csSample.r, csSample.a * csSample.r)) * 0.45;
     }
 
     vec3 col = alb * lit * (1.0 - 0.35 * cs);
 
-    // Crisp ocean specular glint
+    // Softer ocean specular glint (avoids blowing out Arabian Sea)
     vec3 Hh = normalize(sun + V);
     float nh = max(dot(N, Hh), 0.0);
-    col += vec3(1.0, 0.95, 0.85) * ocean * (1.0 - cld * 0.85) * (pow(nh, 320.0) * 1.4 + pow(nh, 48.0) * 0.16) * lit;
+    col += vec3(1.0, 0.95, 0.85) * ocean * (1.0 - cld * 0.85) * (pow(nh, 180.0) * 0.85 + pow(nh, 36.0) * 0.10) * lit;
 
     // Bright daylight clouds
     col = mix(col, vec3(0.96, 0.98, 1.0) * (lit * 0.92 + 0.14), cld * 0.82);
@@ -588,6 +590,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
   const triggerStaticRenderRef = useRef<(() => void) | null>(null);
   const startIntroRef = useRef<(() => void) | null>(null);
   const finishIntroRef = useRef<(() => void) | null>(null);
+  const resetViewRef = useRef<(() => void) | null>(null);
 
   const [webglFailed, setWebglFailed] = useState(false);
   const [hoverGlobe, setHoverGlobe] = useState(false);
@@ -619,6 +622,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
   const resetZoom = () => {
     targetZoomRef.current = DEFAULT_ZOOM;
+    resetViewRef.current?.();
     triggerStaticRenderRef.current?.();
   };
 
@@ -787,14 +791,24 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     });
     earthGroup.add(new THREE.Mesh(haloGeo, haloMat));
 
-    // Async real Earth + Cloud texture swaps
+    // Async real Earth + Cloud texture swaps with crisp trilinear mipmapping & max anisotropy
     const loader = new THREE.TextureLoader();
+    const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+    const configureTexture = (tex: THREE.Texture) => {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = maxAniso;
+      tex.generateMipmaps = true;
+      tex.needsUpdate = true;
+    };
     let disposed = false;
     loader.load(
       '/textures/earth-day.jpg',
       (tex) => {
         if (disposed) { tex.dispose(); return; }
-        tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+        configureTexture(tex);
         loadedRealTex = tex;
         earthUniforms.uDay.value = tex;
         if (prefersReduced) renderer.render(scene, camera);
@@ -806,7 +820,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       '/textures/earth-clouds.png',
       (tex) => {
         if (disposed) { tex.dispose(); return; }
-        tex.wrapS = THREE.RepeatWrapping;
+        configureTexture(tex);
         loadedCloudTex = tex;
         earthUniforms.uClouds.value = tex;
         earthUniforms.uHasClouds.value = 1;
@@ -1034,25 +1048,46 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       camera.lookAt(0, 0, 0);
     };
 
-    // ─── Interaction ───
+    // ─── Interaction: Smooth Drag-to-Orbit with Inertia (yields immediately to user) ───
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     const projVec = new THREE.Vector3();
     const pinNormal = new THREE.Vector3();
     const camDir = new THREE.Vector3();
 
-    let dragging = false;
-    let downX = 0;
-    let downY = 0;
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
     let downTime = 0;
     let lastX = 0;
     let lastY = 0;
+    let velX = 0;
+    let velY = 0;
     let lastHoverTime = 0;
-    let userOffsetX = 0;
-    let userOffsetY = 0;
-    let lastCityKey = `${propsRef.current.lat ?? DEFAULT_LAT},${propsRef.current.lon ?? DEFAULT_LON}`;
-    let goalRotX = initialRot.x;
-    let goalRotY = initialRot.y;
+    let focusTarget: { x: number; y: number } | null = null;
+    let lastLat = propsRef.current.lat ?? DEFAULT_LAT;
+    let lastLon = propsRef.current.lon ?? DEFAULT_LON;
+
+    const syncCityFocus = () => {
+      const lat = propsRef.current.lat ?? DEFAULT_LAT;
+      const lon = propsRef.current.lon ?? DEFAULT_LON;
+      if (lat !== lastLat || lon !== lastLon) {
+        lastLat = lat;
+        lastLon = lon;
+        positionReticle(lat, lon);
+        focusTarget = targetRotationFor(lat, lon);
+        velX = 0;
+        velY = 0;
+      }
+    };
+
+    resetViewRef.current = () => {
+      const lat = propsRef.current.lat ?? DEFAULT_LAT;
+      const lon = propsRef.current.lon ?? DEFAULT_LON;
+      focusTarget = targetRotationFor(lat, lon);
+      velX = 0;
+      velY = 0;
+    };
 
     const getEarthHit = (clientX: number, clientY: number): THREE.Intersection | null => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -1066,15 +1101,23 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
     const onPointerDown = (e: PointerEvent) => {
       if (propsRef.current.horizonMode || introRunning) return;
-      dragging = true;
+      if (e.button !== 0) return;
+      isDragging = true;
+      focusTarget = null; // Immediately yield control to the user
+      velX = 0;
+      velY = 0;
       setDraggingUi(true);
       hoverRing.visible = false;
       if (cursorHudRef.current) cursorHudRef.current.style.opacity = '0';
-      downX = e.clientX;
-      downY = e.clientY;
+      dragStartX = lastX = e.clientX;
+      dragStartY = lastY = e.clientY;
       downTime = performance.now();
-      lastX = e.clientX;
-      lastY = e.clientY;
+      try {
+        renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      renderer.domElement.style.cursor = 'grabbing';
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -1084,46 +1127,61 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         if (cursorHudRef.current) cursorHudRef.current.style.opacity = '0';
         return;
       }
-      if (!dragging) {
-        const now = performance.now();
-        if (now - lastHoverTime < 60) return;
-        lastHoverTime = now;
-        const hit = getEarthHit(e.clientX, e.clientY);
-        if (hit && propsRef.current.mode === 'city') {
-          setHoverGlobe(true);
-          const localPt = earthMesh.worldToLocal(hit.point.clone());
-          const surfacePos = localPt.clone().normalize().multiplyScalar(EARTH_RADIUS + 0.024);
-          hoverRing.position.copy(surfacePos);
-          hoverRing.lookAt(surfacePos.clone().multiplyScalar(2));
-          hoverRing.visible = true;
-          const coords = vec3ToLatLon(localPt);
-          if (cursorTextRef.current) {
-            cursorTextRef.current.textContent = `${fmtCoordPair(coords.lat, coords.lon)} · Click to sample`;
-          }
-          if (cursorHudRef.current) cursorHudRef.current.style.opacity = '1';
-        } else {
-          setHoverGlobe(hit !== null);
-          hoverRing.visible = false;
-          if (cursorHudRef.current) cursorHudRef.current.style.opacity = '0';
-        }
+      if (isDragging) {
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        const rotSpeed = 0.0055 * (camera.position.z / DEFAULT_ZOOM);
+        earthSpinner.rotation.y += dx * rotSpeed;
+        earthSpinner.rotation.x = THREE.MathUtils.clamp(
+          earthSpinner.rotation.x + dy * rotSpeed,
+          -1.15,
+          1.15,
+        );
+        velY = dx * rotSpeed;
+        velX = dy * rotSpeed;
         return;
       }
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      userOffsetY += dx * 0.0055;
-      userOffsetX = THREE.MathUtils.clamp(userOffsetX + dy * 0.004, -0.65, 0.65);
+      const now = performance.now();
+      if (now - lastHoverTime < 60) return;
+      lastHoverTime = now;
+      const hit = getEarthHit(e.clientX, e.clientY);
+      if (hit && propsRef.current.mode === 'city') {
+        setHoverGlobe(true);
+        const localPt = earthMesh.worldToLocal(hit.point.clone());
+        const surfacePos = localPt.clone().normalize().multiplyScalar(EARTH_RADIUS + 0.024);
+        hoverRing.position.copy(surfacePos);
+        hoverRing.lookAt(surfacePos.clone().multiplyScalar(2));
+        hoverRing.visible = true;
+        const coords = vec3ToLatLon(localPt);
+        if (cursorTextRef.current) {
+          cursorTextRef.current.textContent = `${fmtCoordPair(coords.lat, coords.lon)} · Click to sample`;
+        }
+        if (cursorHudRef.current) cursorHudRef.current.style.opacity = '1';
+      } else {
+        setHoverGlobe(hit !== null);
+        hoverRing.visible = false;
+        if (cursorHudRef.current) cursorHudRef.current.style.opacity = '0';
+      }
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (!dragging) return;
-      dragging = false;
+      if (!isDragging) return;
+      isDragging = false;
+      try {
+        renderer.domElement.releasePointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
       setDraggingUi(false);
+      renderer.domElement.style.cursor = 'grab';
 
-      const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
+      const dist = Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY);
       const dur = performance.now() - downTime;
       if (!propsRef.current.horizonMode && !introRunning && dist < 5 && dur < 350) {
+        velX = 0;
+        velY = 0;
         const hit = getEarthHit(e.clientX, e.clientY);
         if (hit && propsRef.current.onSelectLocation) {
           const localPt = earthMesh.worldToLocal(hit.point.clone());
@@ -1214,18 +1272,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       const p = propsRef.current;
       const lerp = instant ? 1 : Math.min(1, dt * 4.2);
 
-      const lat = p.lat ?? DEFAULT_LAT;
-      const lon = p.lon ?? DEFAULT_LON;
-      const cityKey = `${lat},${lon}`;
-      if (cityKey !== lastCityKey) {
-        lastCityKey = cityKey;
-        positionReticle(lat, lon);
-        const target = targetRotationFor(lat, lon);
-        goalRotX = target.x;
-        goalRotY = target.y;
-        userOffsetX = 0;
-        userOffsetY = 0;
-      }
+      syncCityFocus();
 
       // Advance cloud offset smoothly in single shader pass
       if (!instant && !prefersReduced && earthUniforms.uHasClouds.value > 0.5) {
@@ -1253,8 +1300,8 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         camera.position.y = THREE.MathUtils.lerp(0.28, 0.0, easeOutCubic(prog));
         camera.lookAt(0, THREE.MathUtils.lerp(0.22, 0.0, easeOutCubic(prog)), 0);
 
-        earthSpinner.rotation.x = THREE.MathUtils.lerp(earthSpinner.rotation.x, goalRotX, 0.08);
-        earthSpinner.rotation.y = THREE.MathUtils.lerp(earthSpinner.rotation.y, goalRotY, 0.08);
+        earthSpinner.rotation.x = THREE.MathUtils.lerp(earthSpinner.rotation.x, initialRot.x, 0.08);
+        earthSpinner.rotation.y = THREE.MathUtils.lerp(earthSpinner.rotation.y, initialRot.y, 0.08);
 
         rocket.root.visible = prog < 0.86;
         rocket.gantry.visible = prog < 0.34;
@@ -1398,12 +1445,24 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       camera.position.y = THREE.MathUtils.lerp(camera.position.y, 0, lerp);
       camera.lookAt(0, 0, 0);
 
-      if (!instant && !dragging && !prefersReduced) {
-        userOffsetY += dt * (p.mode === 'city' ? 0.014 : 0.065);
+      if (!isDragging && !instant) {
+        if (focusTarget) {
+          earthSpinner.rotation.x = THREE.MathUtils.lerp(earthSpinner.rotation.x, focusTarget.x, 0.08);
+          earthSpinner.rotation.y = THREE.MathUtils.lerp(earthSpinner.rotation.y, focusTarget.y, 0.08);
+          if (
+            Math.abs(earthSpinner.rotation.x - focusTarget.x) < 0.002 &&
+            Math.abs(earthSpinner.rotation.y - focusTarget.y) < 0.002
+          ) {
+            focusTarget = null;
+          }
+        } else if (Math.abs(velY) > 0.00005 || Math.abs(velX) > 0.00005) {
+          // Smooth inertial glide after dragging, then calm rest (no forced spin)
+          earthSpinner.rotation.y += velY;
+          earthSpinner.rotation.x = THREE.MathUtils.clamp(earthSpinner.rotation.x + velX, -1.15, 1.15);
+          velX *= 0.92;
+          velY *= 0.92;
+        }
       }
-
-      earthSpinner.rotation.x = THREE.MathUtils.lerp(earthSpinner.rotation.x, goalRotX + userOffsetX, lerp * 1.4);
-      earthSpinner.rotation.y = THREE.MathUtils.lerp(earthSpinner.rotation.y, goalRotY + userOffsetY, lerp * 1.4);
 
       if (reticleGroup.visible) {
         const pInner = prefersReduced ? 1 : 0.92 + Math.sin(elapsed * 3.8) * 0.14;
@@ -1485,6 +1544,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       triggerStaticRenderRef.current = null;
       startIntroRef.current = null;
       finishIntroRef.current = null;
+      resetViewRef.current = null;
       cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('resize', onResize);

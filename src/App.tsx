@@ -1249,10 +1249,10 @@ export function App() {
         onSkip={finishIntro}
       />
 
-      {/* Smoothly reveal main HUD after launch enters orbit */}
+      {/* Smoothly reveal main HUD after launch enters orbit — pointer-events-none so open space drags the 3D globe */}
       <div
-        className={`flex min-h-screen flex-1 flex-col transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          introActive ? 'pointer-events-none translate-y-2 opacity-0' : 'translate-y-0 opacity-100'
+        className={`pointer-events-none relative z-10 flex min-h-screen flex-1 flex-col transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          introActive ? 'translate-y-2 opacity-0' : 'translate-y-0 opacity-100'
         }`}
       >
         <ControlStrip

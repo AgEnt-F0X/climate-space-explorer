@@ -529,3 +529,19 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - `npx vitest run --reporter=dot` → **140 passed / 140** (11 files, 3.74 s).
 - `npm run build` → OK (first-screen JS `405.88 kB` / `132.14 kB` gzip, CSS `42.54 kB` / `8.35 kB` gzip; lazy `SpaceScene3D` `578.57 kB` / `147.50 kB` gzip; lazy `asteroids-cad`, `csvImport`, `sample-messy` intact).
 - Zero frozen-file edits. No browser automation run.
+
+---
+
+## Phase 11.1 — Fix Earth Drag-to-Orbit & 2K Cloud/Surface Textures (`main`)
+
+**Commit:** `fix(3d): restore smooth Earth drag-to-orbit and eliminate blocky cloud artifacts`
+
+### Fixed
+- **Pointer blocking (`src/App.tsx`):** Added `pointer-events-none relative z-10` on the post-launch HUD wrapper div so drags, clicks, and wheel events over open space reach `<SpaceScene3D>` instead of being swallowed.
+- **Drag-to-orbit & inertia (`src/components/SpaceScene3D.tsx`):** Replaced forced continuous spin and competing lerp with direct pointer-captured dragging (`±1.15` rad X clamp, unrestricted Y), smooth inertial glide (`vel *= 0.92`), and immediate `focusTarget = null` yield on drag. Earth now rotates to a city only on new `(lat, lon)` selection or clicking the `Reset` button.
+- **2K textures & blocky cloud fix (`public/textures/earth-day.jpg`, `src/components/SpaceScene3D.tsx`):** Upgraded `earth-day.jpg` to OrbitWatch's 2K map (`463,087 B`; kept `earth-clouds.png` `226,113 B` since `8k_earth_clouds.jpg` exceeded the 4 MB cap). Configured `RepeatWrapping` / `ClampToEdgeWrapping`, `LinearMipmapLinearFilter`, `generateMipmaps`, and max anisotropy on both textures. Removed `fract()` discontinuity from `EARTH_FS` cloud sampling (eliminates blocky mipmap squares), smoothed clouds with `smoothstep(0.22, 0.88, rawCloud) * 0.65`, and softened ocean specular glint.
+
+### Verified
+- `node ./node_modules/typescript/bin/tsc --noEmit` → clean.
+- `npx vitest run --reporter=dot` → **140 passed / 140** (11 files, 5.42 s).
+- `npm run build` → OK (first-screen JS `405.89 kB` / `132.14 kB` gzip, lazy `SpaceScene3D` `579.48 kB` / `147.80 kB` gzip).

@@ -670,3 +670,8 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - Added the 8K Earth day and cloud maps for desktop WebGL devices that support 8192px textures, with lower-resolution fallbacks for smaller screens and load failures.
 - Added Solar System Scope source and CC BY 4.0 attribution alongside the texture assets.
 - Checks: `npm run typecheck` ok, `npm test -- --reporter=dot` 143/143 passed, `npm run build` ok (existing 500 kB chunk warning).
+
+## Phase 21 — Refine Mobile Nav Radius and 8K Map Selection
+- Let responsive Tailwind radii shape the nav (16px on mobile, pill on desktop) and select the 8K Earth maps on every device whose WebGL limit supports them.
+- Verified the 530px browser view requests both 8K Earth maps and computes a 16px nav radius.
+- Checks: `npm run typecheck` ok, `npm test -- --reporter=dot --testTimeout=20000` 143/143 passed, `npm run build` ok (existing 500 kB chunk warning).

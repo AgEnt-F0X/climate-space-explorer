@@ -527,7 +527,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
     // Async real Earth + Cloud texture swaps with crisp trilinear mipmapping & max anisotropy
     const loader = new THREE.TextureLoader();
-    const use8kEarthMaps = window.innerWidth >= 1024 && renderer.capabilities.maxTextureSize >= 8192;
+    const use8kEarthMaps = renderer.capabilities.maxTextureSize >= 8192;
     const earthDayMapPath = use8kEarthMaps
       ? '/textures/8k_earth_daymap.jpg'
       : '/textures/earth-day.jpg';

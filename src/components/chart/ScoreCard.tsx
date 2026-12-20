@@ -62,11 +62,11 @@ export function ScoreCard({ result, shortSketch, unit, onReset }: Props) {
     <div
       role="region"
       aria-label="Draw It First score card"
-      className="mt-3 border border-white/15 bg-black/85 p-3.5"
+      className="mt-3 rounded-xl border border-line bg-raised/70 p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="telemetry-eyebrow">Data Intuition Score</span>
+          <span className="caption-label">Data intuition score</span>
           <span
             className={`font-mono text-lg font-semibold tabular-nums ${
               result.score >= 75 ? 'text-ok' : result.score >= 50 ? 'text-accent' : 'text-solar'
@@ -81,35 +81,35 @@ export function ScoreCard({ result, shortSketch, unit, onReset }: Props) {
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex items-center gap-1.5 border border-white/20 bg-black px-2.5 py-1 font-mono text-[10px] font-medium tracking-wider text-ink uppercase transition-colors hover:border-white/40 hover:bg-white/5"
+          className="obs-btn-ghost inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
         >
-          <RotateCcw size={11} aria-hidden="true" />
-          Draw Again
+          <RotateCcw size={12} aria-hidden="true" />
+          Draw again
         </button>
       </div>
 
-      <div className="mt-2 h-1 w-full overflow-hidden bg-white/10" aria-hidden="true">
+      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10" aria-hidden="true">
         <div
-          className="h-full transition-all duration-500 ease-out"
+          className="h-full rounded-full transition-all duration-500 ease-out"
           style={{ width: `${Math.max(4, Math.min(100, result.score))}%`, background: barColor }}
         />
       </div>
 
-      <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 font-mono text-[11px] text-muted">
+      <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 font-mono text-xs text-muted">
         <span>
-          LARGEST GAP:{' '}
+          Largest gap:{' '}
           <strong className="font-semibold text-ink tabular-nums">
             {gapYear} ({formatValue(result.largestGap.gap, unit)})
           </strong>
         </span>
         <span>
-          YOUR SLOPE:{' '}
+          Your slope:{' '}
           <strong className="font-semibold text-ink tabular-nums">
             {formatChange(result.userSlopePerDecade, unit)}/dec
           </strong>
         </span>
         <span>
-          ACTUAL:{' '}
+          Actual:{' '}
           <strong className="font-semibold text-ink tabular-nums">
             {formatChange(result.actualSlopePerDecade, unit)}/dec
           </strong>

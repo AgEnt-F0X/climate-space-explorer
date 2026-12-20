@@ -3,11 +3,11 @@ import type { ReactNode } from 'react';
 export type BadgeTone = 'neutral' | 'accent' | 'solar' | 'coral' | 'ok';
 
 const TONE: Record<BadgeTone, string> = {
-  neutral: 'border-white/20 bg-white/5 text-muted',
-  accent: 'border-accent/45 bg-accent/10 text-accent',
-  solar: 'border-solar/45 bg-solar/10 text-solar',
-  coral: 'border-coral/45 bg-coral/10 text-coral',
-  ok: 'border-ok/45 bg-ok/10 text-ok',
+  neutral: 'border-line bg-raised/70 text-muted',
+  accent: 'border-accent/40 bg-accent/12 text-accent',
+  solar: 'border-solar/40 bg-solar/12 text-solar',
+  coral: 'border-coral/40 bg-coral/12 text-coral',
+  ok: 'border-ok/40 bg-ok/12 text-ok',
 };
 
 export function Badge({
@@ -24,7 +24,7 @@ export function Badge({
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1.5 border px-2 py-0.5 font-mono text-[10px] font-medium leading-4 tracking-wider uppercase ${TONE[tone]} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium leading-4 ${TONE[tone]} ${className}`}
     >
       {children}
     </span>
@@ -48,7 +48,7 @@ interface SegmentedProps<T extends string> {
   className?: string;
 }
 
-/** Crisp hairline segmented toggle. */
+/** Clean OrbitWatch segmented control (nested rounded-lg inside rounded-xl). */
 export function Segmented<T extends string>({
   value,
   options,
@@ -62,7 +62,7 @@ export function Segmented<T extends string>({
     <div
       role="group"
       aria-label={ariaLabel}
-      className={`inline-flex max-w-full items-center gap-0.5 overflow-x-auto border border-white/15 bg-black/75 ${dense ? 'p-0.5' : 'p-1'} ${className}`}
+      className={`inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-line bg-canvas/70 ${dense ? 'p-0.5' : 'p-1'} ${className}`}
     >
       {options.map((option) => {
         const selected = option.value === value;
@@ -74,12 +74,12 @@ export function Segmented<T extends string>({
             disabled={option.disabled}
             title={option.disabled ? 'Arrives in a later build' : option.hint}
             onClick={() => onChange(option.value)}
-            className={`whitespace-nowrap font-mono uppercase tracking-wider transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-              size === 'sm' ? 'px-2 py-1 text-[10px]' : 'px-2.5 py-1.5 text-[11px]'
+            className={`whitespace-nowrap rounded-lg transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-45 ${
+              size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-sm'
             } ${
               selected
-                ? 'bg-white text-black font-semibold'
-                : 'text-muted hover:bg-white/10 hover:text-ink'
+                ? 'bg-accent font-semibold text-[#081221]'
+                : 'font-medium text-muted hover:bg-raised hover:text-ink'
             }`}
           >
             {option.label}
@@ -103,16 +103,19 @@ export function Toggle({ checked, onChange, label }: ToggleProps) {
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={`inline-flex items-center gap-2 border px-2.5 py-1 font-mono text-[10px] tracking-wider uppercase transition-colors ${
+      className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
         checked
-          ? 'border-solar/60 bg-solar/15 text-solar'
-          : 'border-white/15 bg-black/70 text-muted hover:border-white/30 hover:text-ink'
+          ? 'border-solar/50 bg-solar/12 text-solar'
+          : 'border-line bg-canvas/60 text-muted hover:border-line-strong hover:text-ink'
       }`}
     >
       <span
-        className={`inline-block h-1.5 w-1.5 rounded-full ${checked ? 'bg-solar shadow-[0_0_8px_#f59e0b]' : 'bg-white/30'}`}
-        aria-hidden="true"
-      />
+        className={`relative inline-block h-3.5 w-6 shrink-0 rounded-full transition-colors ${checked ? 'bg-solar' : 'bg-line-strong'}`}
+      >
+        <span
+          className={`absolute top-0.5 left-0 h-2.5 w-2.5 rounded-full bg-white transition-transform duration-150 ${checked ? 'translate-x-3' : 'translate-x-0.5'}`}
+        />
+      </span>
       {label}
     </button>
   );

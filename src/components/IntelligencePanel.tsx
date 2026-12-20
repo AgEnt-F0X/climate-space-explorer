@@ -10,6 +10,7 @@ import type {
 } from '../../shared/types';
 import type { ExplainerSource, ExplainerStatus } from '../hooks/useExplainer';
 import { AiExplainer } from './panel/AiExplainer';
+import { AnatomyDiagram } from './panel/AnatomyDiagram';
 import { AskThisChart } from './panel/AskThisChart';
 import { CorrelationCard } from './panel/CorrelationCard';
 import { JargonCard } from './panel/JargonCard';
@@ -63,8 +64,7 @@ const TABS: readonly { id: DrawerTab; label: string }[] = [
 ];
 
 /**
- * State 3: Tabbed Slide-Over Mission Dossier (INTEL DRAWER).
- * Keeps the Observatory uncluttered while preserving 100% of grounded AI, stats, Q&A, and sources.
+ * Slide-over Observatory Dossier with interactive AnatomyDiagram explainer.
  */
 export function IntelligencePanel({
   open,
@@ -101,40 +101,38 @@ export function IntelligencePanel({
 
   return (
     <div className="pointer-events-auto fixed inset-0 z-30 flex justify-end">
-      {/* Subtle backdrop */}
       <div
-        className="absolute inset-0 bg-black/55"
+        className="absolute inset-0 bg-[#050b16]/60 backdrop-blur-[2px]"
         aria-hidden="true"
         onClick={onClose}
       />
 
-      {/* Slide-over Mission Dossier */}
       <aside
         role="dialog"
         aria-modal="true"
-        aria-label="Intel Dossier"
-        className="hud-glass hud-chamfer relative flex h-full w-full flex-col border-y-0 border-r-0 shadow-[-24px_0_60px_rgba(0,0,0,0.85)] sm:w-[420px]"
+        aria-label="Dataset dossier"
+        className="obs-panel relative flex h-full w-full flex-col rounded-none border-y-0 border-r-0 sm:w-[440px] sm:rounded-l-2xl"
       >
-        {/* Drawer header */}
-        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-line px-5 py-4">
           <div>
-            <p className="telemetry-eyebrow text-accent">[SOF-3 · INTEL DOSSIER]</p>
-            <h2 className="font-display mt-0.5 text-base font-bold text-ink">
+            <p className="caption-label text-accent">Observatory dossier</p>
+            <h2 className="mt-0.5 text-base font-semibold text-ink">
               {visibleDataset.title}
             </h2>
           </div>
           <button
             type="button"
-            aria-label="Close intel dossier"
+            aria-label="Close dossier"
             onClick={onClose}
-            className="border border-white/15 p-1.5 text-muted transition-colors hover:border-white/35 hover:text-ink"
+            className="rounded-lg border border-line p-1.5 text-muted transition-colors hover:border-line-strong hover:text-ink"
           >
-            <X size={15} aria-hidden="true" />
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
 
-        {/* 3 clean tabs */}
-        <div role="tablist" aria-label="Dossier sections" className="grid grid-cols-3 border-b border-white/10 bg-black/50">
+        {/* Clean 3-tab bar */}
+        <div role="tablist" aria-label="Dossier sections" className="grid grid-cols-3 border-b border-line bg-canvas/45 p-1.5 gap-1">
           {TABS.map((item) => {
             const active = item.id === tab;
             return (
@@ -144,10 +142,10 @@ export function IntelligencePanel({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onTabChange(item.id)}
-                className={`border-b-2 py-2.5 font-mono text-[11px] tracking-[0.16em] uppercase transition-colors ${
+                className={`rounded-lg py-2 text-xs font-medium transition-colors ${
                   active
-                    ? 'border-accent bg-white/5 font-semibold text-ink'
-                    : 'border-transparent text-muted hover:text-ink'
+                    ? 'bg-raised font-semibold text-ink'
+                    : 'text-muted hover:text-ink'
                 }`}
               >
                 {item.label}
@@ -156,8 +154,8 @@ export function IntelligencePanel({
           })}
         </div>
 
-        {/* Tab body */}
-        <div className="flex-1 space-y-3 overflow-y-auto p-4">
+        {/* Body */}
+        <div className="flex-1 space-y-3.5 overflow-y-auto p-4">
           {tab === 'brief' && (
             <>
               <KpiTiles stats={stats} birthYear={birthYear} masked={masked} xUnit={visibleDataset.xUnit} />
@@ -177,6 +175,7 @@ export function IntelligencePanel({
                   windowEnd={windowEnd}
                 />
               )}
+              <AnatomyDiagram kind={visibleDataset.kind} />
             </>
           )}
 
@@ -192,14 +191,14 @@ export function IntelligencePanel({
                 onAsk={onAsk}
               />
               {qaHistory.length > 1 && (
-                <div className="space-y-2 border-t border-white/10 pt-3">
-                  <p className="telemetry-eyebrow">Recent queries</p>
+                <div className="space-y-2 border-t border-line pt-3">
+                  <p className="caption-label">Recent questions</p>
                   {qaHistory
                     .slice(0, -1)
                     .reverse()
                     .map((entry, idx) => (
-                      <div key={idx} className="border border-white/10 bg-black/60 p-2.5 text-xs">
-                        <p className="font-mono text-[10px] text-accent">Q: {entry.question}</p>
+                      <div key={idx} className="rounded-xl border border-line bg-canvas/55 p-3 text-xs">
+                        <p className="font-mono text-[11px] font-medium text-accent">{entry.question}</p>
                         <p className="mt-1 leading-5 text-muted">{entry.answer}</p>
                       </div>
                     ))}
@@ -223,10 +222,10 @@ export function IntelligencePanel({
         </div>
 
         {/* Footer */}
-        <div className="border-t border-white/10 bg-black/70 px-4 py-2 font-mono text-[9px] tracking-[0.14em] text-muted/75 uppercase">
+        <div className="border-t border-line bg-canvas/45 px-5 py-2.5 font-mono text-[11px] text-muted">
           {visibleDataset.xUnit === 'index'
-            ? `Rows ${visibleDataset.startYear}–${windowEnd} · Local math verified`
-            : `${visibleDataset.startYear}–${windowEnd} · Local math verified`}
+            ? `Rows ${visibleDataset.startYear}–${windowEnd} · Verified locally`
+            : `${visibleDataset.startYear}–${windowEnd} · Verified locally`}
         </div>
       </aside>
     </div>

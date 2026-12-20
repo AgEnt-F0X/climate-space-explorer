@@ -1,82 +1,81 @@
 @import 'tailwindcss';
 
 /*
- * PortalGL / NASA Smart-Earth-Protection + Populous 3D Space Observatory Design System.
- * Deep void #050914 + chamfered avionics geometry + signal-red live ticks + smoked specular glass.
+ * OrbitWatch × Elaya Anti-Slop Space Observatory System
+ * Lighter atmospheric slate-navy grading, flat translucent glass, Geist typography,
+ * nested radii, full-perimeter borders, weighted motion.
  */
 @theme {
-  --color-canvas: #050914;
-  --color-surface: #050810;
-  --color-raised: #0d1526;
-  --color-line: rgba(148, 179, 255, 0.16);
-  --color-line-strong: rgba(148, 179, 255, 0.28);
+  --color-canvas: #0b1322;
+  --color-surface: #111c30;
+  --color-raised: #172640;
+  --color-line: rgba(186, 210, 245, 0.16);
+  --color-line-strong: rgba(186, 210, 245, 0.28);
 
-  --color-ink: #f8fafc;
-  --color-muted: #94a3b8;
+  --color-ink: #eef4fc;
+  --color-muted: #9eb3d1;
 
-  --color-accent: #38bdf8;
-  --color-accent-deep: #0ea5e9;
-  --color-mint: #2dd4bf;
-  --color-solar: #f59e0b;
-  --color-coral: #fb7185;
-  --color-signal: #ff3b30;
-  --color-ok: #34d399;
+  --color-accent: #5cc8ff;
+  --color-accent-deep: #38bdf8;
+  --color-mint: #5be3a0;
+  --color-solar: #ffb347;
+  --color-coral: #ff7a7a;
+  --color-ok: #5be3a0;
 
-  --font-display: 'Space Grotesk', ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, monospace;
+  --font-display: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Consolas, monospace;
 }
 
-/* Dataset-reactive atmospheric nebula hues */
-:root,
-[data-theme-mode='city'] {
-  --nebula-a: #1d4ed8;
-  --nebula-b: #0891b2;
-  --accent-glow: #38bdf8;
+:root {
+  --ease-weighted: cubic-bezier(0.22, 1, 0.36, 1);
+  --sky-glow-a: rgba(56, 130, 246, 0.22);
+  --sky-glow-b: rgba(92, 200, 255, 0.14);
 }
 
 [data-theme-mode='earth-sun'] {
-  --nebula-a: #1e3a8a;
-  --nebula-b: #d97706;
-  --accent-glow: #f59e0b;
+  --sky-glow-a: rgba(245, 158, 11, 0.22);
+  --sky-glow-b: rgba(56, 189, 248, 0.15);
 }
 
 [data-theme-mode='asteroids'] {
-  --nebula-a: #4c1d95;
-  --nebula-b: #ff3b30;
-  --accent-glow: #ff3b30;
+  --sky-glow-a: rgba(99, 102, 241, 0.22);
+  --sky-glow-b: rgba(255, 122, 122, 0.14);
 }
 
 [data-theme-mode='csv'] {
-  --nebula-a: #0f766e;
-  --nebula-b: #0284c7;
-  --accent-glow: #34d399;
+  --sky-glow-a: rgba(91, 227, 160, 0.18);
+  --sky-glow-b: rgba(92, 200, 255, 0.15);
 }
 
-/*
- * Performance & pointer rule: never put `backdrop-filter: blur()` or CSS 3D transforms
- * on or above <ChartCanvas>, <svg>, or <SketchLayer>.
- */
 @layer base {
   html {
     color-scheme: dark;
-    background-color: #050914;
+    background-color: var(--color-canvas);
   }
 
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: #050914;
+    background-color: var(--color-canvas);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    font-style: normal;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
     overflow-x: hidden;
   }
 
-  button,
-  input,
-  select {
+  h1, h2, h3, h4 {
+    text-wrap: balance;
+    font-style: normal;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  button, input, select {
     font: inherit;
     color: inherit;
   }
@@ -87,145 +86,139 @@
   }
 }
 
-.font-display {
-  font-family: var(--font-display);
-  letter-spacing: -0.025em;
+/* Reusable semantic text styles (strict Tailwind scale, sentence case) */
+.heading-hero {
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  background: linear-gradient(90deg, #ffffff 0%, #b9cde6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
-.telemetry-eyebrow {
+.caption-label {
   font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 1.2;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: #94a3b8;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  color: var(--color-muted);
 }
 
-/* Layer 1: Telemetry Dot-Matrix Grid (masked at edges) */
-.obs-dot-grid {
-  background-image: radial-gradient(rgba(148, 179, 255, 0.22) 1px, transparent 1px);
-  background-size: 32px 32px;
-  mask-image: radial-gradient(ellipse 78% 72% at 50% 45%, #000 35%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 78% 72% at 50% 45%, #000 35%, transparent 100%);
+/* Lighter OrbitWatch floating surface (flat fill, full border, crisp shadow) */
+.obs-panel {
+  background-color: rgba(17, 28, 48, 0.86);
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  box-shadow: 0 16px 40px -16px rgba(4, 9, 20, 0.55);
+  transition: border-color 300ms var(--ease-weighted), transform 500ms var(--ease-weighted), opacity 400ms var(--ease-weighted);
 }
 
-/* Layer 3: Soft volumetric radial nebula blooms behind the transparent WebGL canvas */
-.obs-nebula-a {
-  background: radial-gradient(circle, color-mix(in srgb, var(--nebula-a) 24%, transparent) 0%, transparent 68%);
+/* Translucent floating nav bar off the top edge (never used over ChartCanvas) */
+.obs-nav {
+  background-color: rgba(17, 28, 48, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  box-shadow: 0 12px 32px -12px rgba(4, 9, 20, 0.5);
 }
 
-.obs-nebula-b {
-  background: radial-gradient(circle, color-mix(in srgb, var(--nebula-b) 18%, transparent) 0%, transparent 68%);
+/* Solid chart deck — strictly zero backdrop-filter & zero 3D transform */
+.obs-chart-surface {
+  background-color: #101b2e;
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
 }
 
-/* Smoked specular obsidian glass (zero blur over charts) */
-.hud-glass {
-  background: linear-gradient(180deg, rgba(12, 18, 34, 0.76) 0%, rgba(5, 8, 18, 0.88) 100%);
-  border: 1px solid rgba(148, 179, 255, 0.16);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 20px 50px -20px rgba(0, 0, 0, 0.88);
+/* Primary action button (B2 padding: 8px 12px, clean sky cyan, weighted hover) */
+.obs-btn-primary {
+  background-color: var(--color-accent);
+  color: #081221;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+  transition: transform 300ms var(--ease-weighted), background-color 250ms var(--ease-weighted), box-shadow 300ms var(--ease-weighted);
 }
 
-/* PortalGL Chamfered Avionics Geometry (never apply to chart canvas/sketch wrappers) */
-.hud-chamfer {
-  clip-path: polygon(
-    10px 0,
-    100% 0,
-    100% calc(100% - 10px),
-    calc(100% - 10px) 100%,
-    0 100%,
-    0 10px
-  );
+.obs-btn-primary:hover {
+  background-color: #7dd6ff;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px -8px rgba(92, 200, 255, 0.55);
 }
 
-.hud-chamfer-sm {
-  clip-path: polygon(
-    6px 0,
-    100% 0,
-    100% calc(100% - 6px),
-    calc(100% - 6px) 100%,
-    0 100%,
-    0 6px
-  );
+.obs-btn-primary:active {
+  transform: translateY(0);
 }
 
-/* Luminous volumetric primary CTA pill */
-.cta-draw-pill {
-  background: linear-gradient(135deg, #38bdf8 0%, #2dd4bf 100%);
-  color: #030712;
-  box-shadow:
-    0 0 24px rgba(56, 189, 248, 0.38),
-    inset 0 1px 0 rgba(255, 255, 255, 0.48);
-  transition: transform 160ms ease, box-shadow 160ms ease, filter 160ms ease;
+.obs-btn-ghost {
+  background-color: rgba(23, 38, 64, 0.78);
+  color: var(--color-ink);
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  transition: border-color 250ms var(--ease-weighted), background-color 250ms var(--ease-weighted);
 }
 
-.cta-draw-pill:hover {
-  transform: scale(1.02);
-  box-shadow:
-    0 0 34px rgba(56, 189, 248, 0.6),
-    inset 0 1px 0 rgba(255, 255, 255, 0.62);
-  filter: brightness(1.06);
+.obs-btn-ghost:hover {
+  border-color: var(--color-accent);
+  background-color: rgba(30, 49, 82, 0.9);
 }
 
-.cta-draw-pill:active {
-  transform: scale(0.99);
+/* Subtle bright atmospheric sky gradient behind WebGL canvas */
+.obs-sky-backdrop {
+  background:
+    radial-gradient(65% 55% at 50% 42%, var(--sky-glow-a) 0%, transparent 70%),
+    radial-gradient(45% 40% at 82% 24%, var(--sky-glow-b) 0%, transparent 70%),
+    #0b1322;
 }
 
 @keyframes reveal-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
 }
 
 @keyframes reveal-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
-@keyframes signal-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-
-.animate-signal-pulse {
-  animation: signal-pulse 1.8s ease-in-out infinite;
+@keyframes anatomy-pulse {
+  0%, 100% { stroke-dashoffset: 24; opacity: 0.45; }
+  50% { stroke-dashoffset: 0; opacity: 1; }
 }
 
 .animate-reveal-draw {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: reveal-draw 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: reveal-draw 0.85s var(--ease-weighted) forwards;
 }
 
 .animate-reveal-fade {
   opacity: 0;
-  animation: reveal-fade 0.55s ease-out 0.2s forwards;
+  animation: reveal-fade 0.55s var(--ease-weighted) 0.15s forwards;
+}
+
+.animate-anatomy-flow {
+  stroke-dasharray: 6 6;
+  animation: anatomy-pulse 2.2s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-
-  .animate-signal-pulse {
-    animation: none !important;
-  }
-
-  .animate-reveal-draw,
-  .animate-reveal-fade {
+  .animate-reveal-draw, .animate-reveal-fade, .animate-anatomy-flow {
     animation: none !important;
     stroke-dasharray: none !important;
     stroke-dashoffset: 0 !important;

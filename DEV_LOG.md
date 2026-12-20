@@ -510,3 +510,22 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - `npx vitest run --reporter=dot` → **140 passed / 140** (11 files).
 - `npm run build` → OK (first-screen JS `407.51 kB` / `131.96 kB` gzip, CSS `48.10 kB` / `9.04 kB` gzip; lazy `SpaceScene3D` `578.96 kB` / `146.48 kB` gzip; lazy `asteroids-cad`, `csvImport`, `sample-messy` intact).
 - Zero backend/math/test edits. No browser automation run.
+
+---
+
+## Phase 11 — OrbitWatch Shader, Surface-to-Space Launch & Anti-Slop UI (`main`)
+
+**Commit:** `feat(ui): add OrbitWatch Earth shader, surface-to-space launch, and anti-slop UI`
+
+### Built
+- **Skills installed:** `wheresryan22/anatomy` and `elayadesign/ai-design-skills` installed cleanly via `npx skills add`.
+- **Typography & lighter grading (`index.html`, `src/index.css`):** Replaced fonts with `Geist` + `Geist Mono` only, `theme-color: #0c1424`, lighter slate-navy atmosphere (`.obs-sky-backdrop`, `#0b1322` base, `#111c30` panels), nested radii, full-perimeter borders, weighted easing `cubic-bezier(0.22, 1, 0.36, 1)`, `.heading-hero`, `.obs-nav`, `.obs-panel`, solid `.obs-chart-surface` (zero `backdrop-filter` / zero 3D transform over charts), `.obs-btn-primary` / `.obs-btn-ghost`.
+- **OrbitWatch Earth shader & Surface-to-Space launch (`src/components/SpaceScene3D.tsx`):** Replaced dark `MeshPhongMaterial` + duplicate cloud sphere with OrbitWatch linear-light GLSL shader (procedural mountain relief bump, ocean specular glint, cloud layer + projected cloud shadows, Rayleigh limb, warm sunset terminator, lifted midnight-blue night fill, filmic tone-map) and single exponential BackSide halo (`uCenter`/`uRadius` synced every frame). Replaced sideways rocket intro with true 3200 ms Surface-to-Space launch lifting off Earth's curved sunlit horizon into orbit (`z: 3.15 → 5.4`, gravity turn, stage separation at `0.50`). Enabled smooth exponential plain-wheel + Shift+Scroll zoom (`[3.1, 9.0]`).
+- **Clean launch HUD (`src/components/OrbitalIntro.tsx`):** Removed red cyber-frame and fake SVG cockpit mask; minimal sentence-case phase + live `0 km → 420 km` altitude readout + progress strip + `Skip launch`.
+- **Anti-slop UI & AnatomyDiagram (`App.tsx`, `ControlStrip.tsx`, `IntelligencePanel.tsx`, `panel/*`, `ScoreCard.tsx`, `CoachLine.tsx`, `CitySearch.tsx`, `CsvUploader.tsx`, `primitives.tsx`):** Removed outer red brackets and `[SOF-3]` cyber-jargon; floating `.obs-nav` top bar in sentence case; smooth HUD fade-in post-launch; added interactive pure-SVG isometric `src/components/panel/AnatomyDiagram.tsx` (dataset-aware, clickable steps, Play/Pause flow pulse, reduced-motion safe) in the dossier Brief tab.
+
+### Verified
+- `node ./node_modules/typescript/bin/tsc --noEmit` → clean.
+- `npx vitest run --reporter=dot` → **140 passed / 140** (11 files, 3.74 s).
+- `npm run build` → OK (first-screen JS `405.88 kB` / `132.14 kB` gzip, CSS `42.54 kB` / `8.35 kB` gzip; lazy `SpaceScene3D` `578.57 kB` / `147.50 kB` gzip; lazy `asteroids-cad`, `csvImport`, `sample-messy` intact).
+- Zero frozen-file edits. No browser automation run.

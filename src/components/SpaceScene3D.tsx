@@ -4,37 +4,36 @@ import * as THREE from 'three';
 
 export interface SpaceScene3DProps {
   mode: 'city' | 'earth-sun' | 'asteroids' | 'csv';
-  /** true in Studio / Draw It First -> pans planet down into a glowing Populous horizon. */
   horizonMode: boolean;
-  /** Active city latitude (default Mumbai 19.076). */
   lat?: number;
-  /** Active city longitude (default Mumbai 72.877). */
   lon?: number;
-  /** Short city label for the 3D-to-2D projected leader callout. */
   cityName?: string;
-  /** Active metric delta string for the projected callout (e.g. "+0.45 °C"). */
   cityDelta?: string;
-  /** Intensifies solar corona & emits solar-wind particles in earth-sun mode. */
   sunspotsActive?: boolean;
-  /** True while the PortalGL 3-beat rocket launch intro is playing inside this single WebGL context. */
   introActive?: boolean;
-  /** Incremented whenever the user clicks Replay Launch. */
   introKey?: number;
-  /** Direct DOM callback driven from rAF (zero React setState). */
   onIntroFrame?: (progress: number) => void;
-  /** Fires once when the 2600ms launch sequence reaches 1.0. */
   onIntroComplete?: () => void;
-  /** Called when the user clicks directly on the 3D Earth surface. */
   onSelectLocation?: (coords: { lat: number; lon: number }) => void;
 }
 
 const DEFAULT_LAT = 19.076;
 const DEFAULT_LON = 72.877;
 const DEFAULT_ZOOM = 5.4;
-const MIN_ZOOM = 3.4;
-const MAX_ZOOM = 8.2;
+const MIN_ZOOM = 3.1;
+const MAX_ZOOM = 9.0;
 const EARTH_RADIUS = 1.45;
-const INTRO_DURATION_MS = 2600;
+const INTRO_DURATION_MS = 3200;
+
+const easeOutCubic = (t: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
+const easeInOutCubic = (t: number) => {
+  const x = Math.max(0, Math.min(1, t));
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+};
+const easeInQuad = (t: number) => {
+  const x = Math.max(0, Math.min(1, t));
+  return x * x;
+};
 
 function latLonToVec3(lat: number, lon: number, radius: number): THREE.Vector3 {
   const phi = (90 - lat) * (Math.PI / 180);
@@ -70,41 +69,136 @@ function targetRotationFor(lat: number, lon: number): { x: number; y: number } {
   };
 }
 
-// ─── Shaders ───
-const ATMOS_VERTEX = `
-  varying vec3 vNormal;
-  varying vec3 vViewPosition;
+// ─── OrbitWatch Linear-Light Photographic Earth Shader ───
+const EARTH_VS = `
+  varying vec2 vUv;
+  varying vec3 vNormalWorld;
+  varying vec3 vWorldPos;
   void main() {
-    vNormal = normalize(normalMatrix * normal);
-    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-    vViewPosition = -mvPos.xyz;
-    gl_Position = projectionMatrix * mvPos;
+    vUv = uv;
+    vNormalWorld = normalize(mat3(modelMatrix) * normal);
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    gl_Position = projectionMatrix * viewMatrix * wp;
   }
 `;
 
-const ATMOS_INNER_FRAG = `
+const EARTH_FS = `
+  uniform sampler2D uDay;
+  uniform sampler2D uClouds;
+  uniform vec3 uSunDir;
+  uniform vec3 uAtmColor;
+  uniform float uHasClouds;
+  uniform float uCloudOffset;
+  varying vec2 vUv;
+  varying vec3 vNormalWorld;
+  varying vec3 vWorldPos;
+
+  vec3 toLin(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+
+  void main() {
+    vec3 Ng = normalize(vNormalWorld);
+    vec3 V = normalize(cameraPosition - vWorldPos);
+    vec3 N = Ng;
+
+    vec4 tex = texture2D(uDay, vUv);
+    vec3 alb = toLin(tex.rgb);
+
+    // Detect ocean pixels for specular sun glint & smooth surface
+    float ocean = smoothstep(0.0, 0.12, tex.b - max(tex.r, tex.g) * 1.08 + 0.05);
+
+    // Procedural mountain relief bump from luminance gradient (no extra bump texture needed)
+    float h = dot(tex.rgb, vec3(0.3, 0.59, 0.11));
+    float bs = 0.008 * (1.0 - ocean);
+    vec2 fw = fwidth(vUv);
+    bs *= 1.0 - smoothstep(0.0007, 0.0038, max(fw.x, fw.y));
+    vec3 sx = dFdx(vWorldPos);
+    vec3 sy = dFdy(vWorldPos);
+    vec3 r1 = cross(sy, N);
+    vec3 r2 = cross(N, sx);
+    float det = dot(sx, r1);
+    vec3 g = dFdx(h) * r1 + dFdy(h) * r2;
+    float gl = length(g);
+    if (gl > 0.00001) g *= min(gl, 0.6) / gl;
+    N = normalize(abs(det) * N - sign(det) * bs * g);
+
+    // Bright daylight wrap + crisp terminator
+    vec3 sun = normalize(uSunDir);
+    float dg = dot(Ng, sun);
+    float d = dot(N, sun);
+    float lit = clamp((d + 0.24) / 1.24, 0.0, 1.0) * smoothstep(-0.14, 0.12, dg);
+
+    // Cloud layer + subtle projected cloud shadows
+    float cld = 0.0;
+    float cs = 0.0;
+    if (uHasClouds > 0.5) {
+      vec2 cuv = vec2(fract(vUv.x + uCloudOffset), vUv.y);
+      cld = texture2D(uClouds, cuv).a * 0.85 + texture2D(uClouds, cuv).r * 0.25;
+      cld = clamp(cld, 0.0, 1.0);
+      cs = texture2D(uClouds, cuv + vec2(0.0024, -0.0014)).r;
+    }
+
+    vec3 col = alb * lit * (1.0 - 0.35 * cs);
+
+    // Crisp ocean specular glint
+    vec3 Hh = normalize(sun + V);
+    float nh = max(dot(N, Hh), 0.0);
+    col += vec3(1.0, 0.95, 0.85) * ocean * (1.0 - cld * 0.85) * (pow(nh, 320.0) * 1.4 + pow(nh, 48.0) * 0.16) * lit;
+
+    // Bright daylight clouds
+    col = mix(col, vec3(0.96, 0.98, 1.0) * (lit * 0.92 + 0.14), cld * 0.82);
+
+    // Rayleigh blue atmosphere limb + warm golden-coral sunset along terminator
+    float mu = max(dot(Ng, V), 0.0);
+    float fr = pow(1.0 - mu, 3.2);
+    float dy = smoothstep(-0.22, 0.45, dg);
+    vec3 tint = mix(vec3(1.0, 0.42, 0.18), uAtmColor, smoothstep(-0.02, 0.38, dg));
+    col = mix(col, col * 0.65 + tint * lit * 0.55, fr * 0.78 * dy) + tint * fr * (dy * 0.38 + 0.12);
+
+    // Lighter twilight ambient fill on the night side (never pitch-black crushed)
+    vec3 nightFill = alb * 0.11 * mix(vec3(0.28, 0.45, 0.78), uAtmColor, 0.4);
+    col = col * 2.55 + nightFill;
+
+    // Filmic exponential tone-mapping + gamma encode
+    col = vec3(1.0) - exp(-col * 1.18);
+    gl_FragColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
+  }
+`;
+
+// OrbitWatch exponential outer atmospheric halo (brightens toward Sun, warms at terminator)
+const HALO_VS = `
+  varying vec3 vWorldPos;
+  void main() {
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const HALO_FS = `
+  uniform vec3 uSunDir;
   uniform vec3 uColor;
-  varying vec3 vNormal;
-  varying vec3 vViewPosition;
+  uniform vec3 uCenter;
+  uniform float uRadius;
+  varying vec3 vWorldPos;
   void main() {
-    float viewDot = clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0);
-    float rim = pow(clamp(1.0 - viewDot, 0.0, 1.0), 4.2);
-    gl_FragColor = vec4(uColor, rim * 0.92);
+    vec3 relCam = cameraPosition - uCenter;
+    vec3 dir = normalize(vWorldPos - cameraPosition);
+    vec3 pc = relCam - dir * dot(relCam, dir);
+    float b = length(pc) / uRadius;
+    if (b < 0.995) discard;
+    float H = 0.042;
+    float e = exp(-(b - 1.0) / H);
+    vec3 sun = normalize(uSunDir);
+    float l = dot(normalize(pc), sun);
+    float day = smoothstep(-0.35, 0.48, l);
+    float fs = pow(max(dot(dir, sun), 0.0), 4.0);
+    vec3 tint = mix(vec3(1.0, 0.45, 0.18), uColor, smoothstep(-0.05, 0.45, l));
+    gl_FragColor = vec4(tint * e * (0.28 + day * 0.85 + fs * 1.1), clamp(e * 0.95, 0.0, 1.0));
   }
 `;
 
-const ATMOS_OUTER_FRAG = `
-  uniform vec3 uColor;
-  varying vec3 vNormal;
-  varying vec3 vViewPosition;
-  void main() {
-    float intensity = clamp(dot(-normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0);
-    float glow = pow(intensity, 3.8) * 0.72;
-    gl_FragColor = vec4(uColor, glow);
-  }
-`;
-
-// Cheap 2-octave procedural solar plasma shader for Earth x Sun centerpiece
+// Cheap 2-octave procedural solar plasma shader for Earth × Sun centerpiece
 const SUN_VERTEX = `
   varying vec3 vNormal;
   varying vec3 vPos;
@@ -139,7 +233,6 @@ const SUN_FRAG = `
   }
 `;
 
-// ─── Procedural Textures ───
 function createProceduralEarthTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -147,28 +240,13 @@ function createProceduralEarthTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const ocean = ctx.createLinearGradient(0, 0, 0, 256);
-    ocean.addColorStop(0, '#0a2240');
-    ocean.addColorStop(0.5, '#071b33');
-    ocean.addColorStop(1, '#0a203b');
+    ocean.addColorStop(0, '#103c6e');
+    ocean.addColorStop(0.5, '#0b2d56');
+    ocean.addColorStop(1, '#103966');
     ctx.fillStyle = ocean;
     ctx.fillRect(0, 0, 512, 256);
 
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.1)';
-    ctx.lineWidth = 0.7;
-    for (let x = 0; x <= 512; x += 32) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, 256);
-      ctx.stroke();
-    }
-    for (let y = 0; y <= 256; y += 32) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(512, y);
-      ctx.stroke();
-    }
-
-    ctx.fillStyle = '#1b445e';
+    ctx.fillStyle = '#2d6a54';
     const blobs: [number, number, number, number, number][] = [
       [112, 74, 46, 26, -0.25],
       [140, 98, 22, 16, 0.3],
@@ -203,15 +281,13 @@ function createRocketRollTexture(): THREE.CanvasTexture {
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#e8eef5';
+    ctx.fillStyle = '#eef4fc';
     ctx.fillRect(0, 0, 256, 256);
-    // NASA-style black roll-pattern bands
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#111c30';
     ctx.fillRect(0, 24, 128, 42);
     ctx.fillRect(128, 96, 128, 36);
     ctx.fillRect(0, 196, 256, 22);
-    // Subtle signal-red stripe
-    ctx.fillStyle = '#ff3b30';
+    ctx.fillStyle = '#5cc8ff';
     ctx.fillRect(0, 74, 256, 6);
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -264,7 +340,6 @@ function buildOrbitEllipse(
   return { obj: loop, points: pts };
 }
 
-// ─── Procedural Multi-Stage Rocket Assembly (PortalGL Launch Sequence) ───
 interface RocketRig {
   root: THREE.Group;
   stage1: THREE.Group;
@@ -291,12 +366,11 @@ function buildRocketGroup(): RocketRig {
 
   const rollTex = createRocketRollTexture();
 
-  // Stage 1 Booster fuselage
   const s1Geo = new THREE.CylinderGeometry(0.11, 0.12, 1.05, 24);
   const s1Mat = new THREE.MeshStandardMaterial({
     map: rollTex,
-    roughness: 0.55,
-    metalness: 0.15,
+    roughness: 0.45,
+    metalness: 0.18,
     transparent: true,
     opacity: 1,
   });
@@ -305,11 +379,10 @@ function buildRocketGroup(): RocketRig {
   mats.push(s1Mat);
   stage1Mats.push(s1Mat);
 
-  // Interstage dark collar
   const collarGeo = new THREE.CylinderGeometry(0.106, 0.112, 0.14, 24);
   const collarMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    roughness: 0.4,
+    color: 0x172640,
+    roughness: 0.35,
     metalness: 0.72,
     transparent: true,
     opacity: 1,
@@ -321,7 +394,6 @@ function buildRocketGroup(): RocketRig {
   mats.push(collarMat);
   stage1Mats.push(collarMat);
 
-  // 4 flared aerodynamic fins
   const finGeo = new THREE.BoxGeometry(0.02, 0.3, 0.16);
   geos.push(finGeo);
   for (let i = 0; i < 4; i++) {
@@ -332,7 +404,6 @@ function buildRocketGroup(): RocketRig {
     stage1.add(fin);
   }
 
-  // 3 metallic engine bells
   const bellGeo = new THREE.ConeGeometry(0.042, 0.12, 12, 1, true);
   geos.push(bellGeo);
   for (let i = 0; i < 3; i++) {
@@ -342,14 +413,13 @@ function buildRocketGroup(): RocketRig {
     stage1.add(bell);
   }
 
-  // Stage 1 additive ignition plume cone
   const p1Geo = new THREE.ConeGeometry(0.11, 0.78, 16);
   p1Geo.translate(0, -0.39, 0);
   const p1Mat = new THREE.MeshBasicMaterial({
-    color: 0xffa726,
+    color: 0xffb347,
     blending: THREE.AdditiveBlending,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.9,
     depthWrite: false,
   });
   const plume1 = new THREE.Mesh(p1Geo, p1Mat);
@@ -359,11 +429,10 @@ function buildRocketGroup(): RocketRig {
   geos.push(p1Geo);
   mats.push(p1Mat);
 
-  // Stage 2 Orbital Telemetry Payload
   const s2Geo = new THREE.CylinderGeometry(0.095, 0.102, 0.44, 24);
   const s2Mat = new THREE.MeshStandardMaterial({
-    color: 0xf1f5f9,
-    roughness: 0.45,
+    color: 0xeef4fc,
+    roughness: 0.4,
     metalness: 0.25,
   });
   const s2Body = new THREE.Mesh(s2Geo, s2Mat);
@@ -373,25 +442,23 @@ function buildRocketGroup(): RocketRig {
   mats.push(s2Mat);
 
   const bandGeo = new THREE.CylinderGeometry(0.097, 0.097, 0.06, 24);
-  const bandMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const bandMat = new THREE.MeshBasicMaterial({ color: 0x5cc8ff });
   const band = new THREE.Mesh(bandGeo, bandMat);
   band.position.y = 0.92;
   stage2.add(band);
   geos.push(bandGeo);
   mats.push(bandMat);
 
-  // Conical payload fairing tip
   const coneGeo = new THREE.ConeGeometry(0.096, 0.34, 24);
   const cone = new THREE.Mesh(coneGeo, s2Mat);
   cone.position.y = 1.25;
   stage2.add(cone);
   geos.push(coneGeo);
 
-  // Stage 2 upper cyan-white plasma thruster cone (starts scaled to 0)
   const p2Geo = new THREE.ConeGeometry(0.075, 0.65, 16);
   p2Geo.translate(0, -0.325, 0);
   const p2Mat = new THREE.MeshBasicMaterial({
-    color: 0x7dd3fc,
+    color: 0x7dd6ff,
     blending: THREE.AdditiveBlending,
     transparent: true,
     opacity: 0.92,
@@ -405,7 +472,6 @@ function buildRocketGroup(): RocketRig {
   geos.push(p2Geo);
   mats.push(p2Mat);
 
-  // Minimal vector gantry lattice beside rocket during Beat 1
   const gPts: number[] = [];
   const gx = -0.34;
   for (let i = 0; i <= 6; i++) {
@@ -418,11 +484,10 @@ function buildRocketGroup(): RocketRig {
   }
   gPts.push(gx - 0.09, -0.65, 0, gx - 0.09, 1.27, 0);
   gPts.push(gx + 0.09, -0.65, 0, gx + 0.09, 1.27, 0);
-  // Umbilical arm toward rocket
   gPts.push(gx + 0.09, 0.62, 0, -0.1, 0.62, 0);
   const gantryGeo = new THREE.BufferGeometry();
   gantryGeo.setAttribute('position', new THREE.Float32BufferAttribute(gPts, 3));
-  const gantryMat = new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.55 });
+  const gantryMat = new THREE.LineBasicMaterial({ color: 0xb9cde6, transparent: true, opacity: 0.6 });
   const gantry = new THREE.LineSegments(gantryGeo, gantryMat);
   geos.push(gantryGeo);
   mats.push(gantryMat);
@@ -430,20 +495,30 @@ function buildRocketGroup(): RocketRig {
   return { root, stage1, stage2, plume1, plume2, gantry, stage1Mats, geos, mats, rollTex };
 }
 
-// ─── Procedural Climate Sentinel Satellite ───
-function buildSatellite(): { group: THREE.Group; trailGeo: THREE.BufferGeometry; beaconMat: THREE.MeshBasicMaterial; geos: THREE.BufferGeometry[]; mats: THREE.Material[] } {
+function buildSatellite(): {
+  group: THREE.Group;
+  beaconMat: THREE.MeshBasicMaterial;
+  geos: THREE.BufferGeometry[];
+  mats: THREE.Material[];
+} {
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
   const group = new THREE.Group();
 
   const busGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.068, 6);
-  const busMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, metalness: 0.85, roughness: 0.25 });
+  const busMat = new THREE.MeshStandardMaterial({ color: 0xeef4fc, metalness: 0.85, roughness: 0.25 });
   group.add(new THREE.Mesh(busGeo, busMat));
   geos.push(busGeo);
   mats.push(busMat);
 
   const wingGeo = new THREE.BoxGeometry(0.16, 0.004, 0.042);
-  const wingMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.6, roughness: 0.25, emissive: 0x0c4a6e, emissiveIntensity: 0.4 });
+  const wingMat = new THREE.MeshStandardMaterial({
+    color: 0x2563eb,
+    metalness: 0.6,
+    roughness: 0.25,
+    emissive: 0x1e3a8a,
+    emissiveIntensity: 0.5,
+  });
   const leftWing = new THREE.Mesh(wingGeo, wingMat);
   leftWing.position.x = -0.11;
   const rightWing = new THREE.Mesh(wingGeo, wingMat);
@@ -453,33 +528,32 @@ function buildSatellite(): { group: THREE.Group; trailGeo: THREE.BufferGeometry;
   mats.push(wingMat);
 
   const beaconGeo = new THREE.SphereGeometry(0.014, 10, 10);
-  const beaconMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0x5cc8ff });
   const beacon = new THREE.Mesh(beaconGeo, beaconMat);
   beacon.position.y = 0.045;
   group.add(beacon);
   geos.push(beaconGeo);
   mats.push(beaconMat);
 
-  // Faint tapered thruster trail
   const trailGeo = new THREE.BufferGeometry();
   trailGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.04, 0, 0, -0.28], 3));
-  const trailMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.5 });
+  const trailMat = new THREE.LineBasicMaterial({ color: 0x5cc8ff, transparent: true, opacity: 0.55 });
   group.add(new THREE.Line(trailGeo, trailMat));
   geos.push(trailGeo);
   mats.push(trailMat);
 
-  return { group, trailGeo, beaconMat, geos, mats };
+  return { group, beaconMat, geos, mats };
 }
 
 function FallbackBackdrop({ mode, horizonMode }: { mode: SpaceScene3DProps['mode']; horizonMode: boolean }) {
   const accent =
     mode === 'earth-sun'
-      ? 'rgba(245, 158, 11, 0.25)'
+      ? 'rgba(255, 179, 71, 0.28)'
       : mode === 'asteroids'
-        ? 'rgba(255, 59, 48, 0.25)'
+        ? 'rgba(255, 122, 122, 0.26)'
         : mode === 'csv'
-          ? 'rgba(52, 211, 153, 0.25)'
-          : 'rgba(56, 189, 248, 0.28)';
+          ? 'rgba(91, 227, 160, 0.25)'
+          : 'rgba(92, 200, 255, 0.32)';
 
   return (
     <div className="fixed inset-0 z-0 overflow-hidden pointer-events-none select-none" aria-hidden="true">
@@ -490,9 +564,9 @@ function FallbackBackdrop({ mode, horizonMode }: { mode: SpaceScene3DProps['mode
           height: horizonMode ? '140vw' : 'min(52vmin, 460px)',
           bottom: horizonMode ? '-114vw' : '52%',
           transform: horizonMode ? 'translateX(-50%)' : 'translate(-50%, 50%)',
-          background: 'radial-gradient(circle at 38% 28%, #103866 0%, #061428 45%, #000 72%)',
-          boxShadow: `0 0 80px 8px ${accent}, inset 0 2px 30px rgba(56,189,248,0.5)`,
-          border: '1px solid rgba(56,189,248,0.28)',
+          background: 'radial-gradient(circle at 38% 28%, #1e5b9e 0%, #0d2b52 45%, #0b1322 72%)',
+          boxShadow: `0 0 90px 10px ${accent}, inset 0 2px 32px rgba(92,200,255,0.55)`,
+          border: '1px solid rgba(186,210,245,0.28)',
         }}
       />
     </div>
@@ -504,7 +578,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
   const propsRef = useRef<SpaceScene3DProps>(props);
   propsRef.current = props;
 
-  // Direct DOM refs (zero React setState inside rAF!)
   const leaderRef = useRef<HTMLDivElement>(null);
   const leaderNameRef = useRef<HTMLSpanElement>(null);
   const leaderMetaRef = useRef<HTMLSpanElement>(null);
@@ -520,10 +593,9 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
   const [hoverGlobe, setHoverGlobe] = useState(false);
   const [draggingUi, setDraggingUi] = useState(false);
 
-  // Sync static reduced-motion frame & projected callout text when props change
   useEffect(() => {
     if (leaderNameRef.current) {
-      leaderNameRef.current.textContent = (props.cityName ?? 'Mumbai').split(',')[0].toUpperCase();
+      leaderNameRef.current.textContent = (props.cityName ?? 'Mumbai').split(',')[0];
     }
     if (leaderMetaRef.current) {
       const coord = fmtCoordPair(props.lat ?? DEFAULT_LAT, props.lon ?? DEFAULT_LON);
@@ -532,7 +604,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     triggerStaticRenderRef.current?.();
   }, [props.mode, props.horizonMode, props.lat, props.lon, props.cityName, props.cityDelta, props.sunspotsActive]);
 
-  // Handle replay / skip transitions without remounting WebGL
   useEffect(() => {
     if (props.introActive) {
       startIntroRef.current?.();
@@ -555,7 +626,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     const container = containerRef.current;
     if (!container) return;
 
-    // React 19 StrictMode guard: never stack two canvases
     container.innerHTML = '';
 
     let renderer: THREE.WebGLRenderer;
@@ -577,8 +647,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     renderer.setClearColor(0x000000, 0);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
     container.appendChild(renderer.domElement);
 
     const onContextLost = (event: Event) => {
@@ -596,19 +664,19 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     );
     camera.position.set(0, 0, DEFAULT_ZOOM);
 
-    // ─── 3-Point Space Lighting Rig ───
-    const hemiLight = new THREE.HemisphereLight(0x38bdf8, 0x050814, 0.5);
+    // Bright lighting for rocket, satellite, and metallic geometry
+    const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0b1322, 0.9);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff8e7, 2.65);
-    sunLight.position.set(6, 2.5, 4);
+    const sunLight = new THREE.DirectionalLight(0xfff8e7, 2.8);
+    sunLight.position.set(6, 3.0, 5);
     scene.add(sunLight);
 
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.95);
-    rimLight.position.set(-5, -2, -4);
+    const rimLight = new THREE.DirectionalLight(0x5cc8ff, 1.15);
+    rimLight.position.set(-5, -1.5, -4);
     scene.add(rimLight);
 
-    // ─── Multi-Depth Starfield (1,400 stars) ───
+    // Crisp Starfield
     const starCount = 1400;
     const starPositions = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
@@ -622,38 +690,36 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
     const starMat = new THREE.PointsMaterial({
-      color: 0xe2e8f0,
-      size: 0.06,
-      sizeAttenuation: true,
+      color: 0xdbeafe,
+      size: 1.5,
+      sizeAttenuation: false,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.85,
       depthWrite: false,
     });
     const stars = new THREE.Points(starGeo, starMat);
     scene.add(stars);
 
-    // ─── Warp Streaks (140 thin glowing Z-axis streaks for Beat 2) ───
-    const warpCount = 140;
+    // Subtle rising atmosphere streaks for launch phase 2
+    const warpCount = 120;
     const warpPos = new Float32Array(warpCount * 6);
     const warpSpeeds = new Float32Array(warpCount);
     for (let i = 0; i < warpCount; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const rad = 0.8 + Math.random() * 5.2;
-      const x = Math.cos(a) * rad;
-      const y = Math.sin(a) * rad;
-      const z = -12 + Math.random() * 16;
-      warpSpeeds[i] = 14 + Math.random() * 18;
+      const x = (Math.random() - 0.5) * 9;
+      const y = (Math.random() - 0.5) * 10;
+      const z = -2 + Math.random() * 4;
+      warpSpeeds[i] = 10 + Math.random() * 14;
       warpPos[i * 6] = x;
       warpPos[i * 6 + 1] = y;
       warpPos[i * 6 + 2] = z;
       warpPos[i * 6 + 3] = x;
-      warpPos[i * 6 + 4] = y;
-      warpPos[i * 6 + 5] = z + 1.1;
+      warpPos[i * 6 + 4] = y + 0.65;
+      warpPos[i * 6 + 5] = z;
     }
     const warpGeo = new THREE.BufferGeometry();
     warpGeo.setAttribute('position', new THREE.BufferAttribute(warpPos, 3));
     const warpMat = new THREE.LineBasicMaterial({
-      color: 0x7dd3fc,
+      color: 0xbae6fd,
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -662,16 +728,16 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     warpLines.visible = false;
     scene.add(warpLines);
 
-    // ─── Rocket Launch Assembly (Lives inside same WebGL context!) ───
+    // Rocket Launch Assembly
     const rocket = buildRocketGroup();
     rocket.root.visible = false;
     rocket.gantry.visible = false;
     scene.add(rocket.root);
     scene.add(rocket.gantry);
 
-    // ─── Earth Group ───
+    // ─── Earth Group (OrbitWatch Photographic Shader + Single Exponential Halo) ───
     const earthGroup = new THREE.Group();
-    earthGroup.position.set(0, 0.24, 0);
+    earthGroup.position.set(0, 0.22, 0);
     scene.add(earthGroup);
 
     const earthSpinner = new THREE.Group();
@@ -683,50 +749,43 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     const proceduralTex = createProceduralEarthTexture();
     let loadedRealTex: THREE.Texture | null = null;
     let loadedCloudTex: THREE.Texture | null = null;
-    const earthGeo = new THREE.SphereGeometry(EARTH_RADIUS, 64, 64);
-    const earthMat = new THREE.MeshPhongMaterial({
-      map: proceduralTex,
-      specular: new THREE.Color('#2a4d6e'),
-      shininess: 22,
+
+    const sunDirVec = new THREE.Vector3(0.72, 0.36, 0.6).normalize();
+    const earthUniforms = {
+      uDay: { value: proceduralTex as THREE.Texture },
+      uClouds: { value: proceduralTex as THREE.Texture },
+      uSunDir: { value: sunDirVec },
+      uAtmColor: { value: new THREE.Color(0x5cc8ff) },
+      uHasClouds: { value: 0 },
+      uCloudOffset: { value: 0 },
+    };
+
+    const earthGeo = new THREE.SphereGeometry(EARTH_RADIUS, 72, 72);
+    const earthMat = new THREE.ShaderMaterial({
+      vertexShader: EARTH_VS,
+      fragmentShader: EARTH_FS,
+      uniforms: earthUniforms,
     });
     const earthMesh = new THREE.Mesh(earthGeo, earthMat);
     earthSpinner.add(earthMesh);
 
-    // Independent slowly rotating Cloud Shell
-    const cloudGeo = new THREE.SphereGeometry(EARTH_RADIUS + 0.02, 48, 48);
-    const cloudMat = new THREE.MeshLambertMaterial({
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
-    const cloudMesh = new THREE.Mesh(cloudGeo, cloudMat);
-    earthSpinner.add(cloudMesh);
-
-    // Double-layer Fresnel Atmosphere
-    const innerAtmosGeo = new THREE.SphereGeometry(EARTH_RADIUS * 1.028, 64, 64);
-    const atmosUniforms = { uColor: { value: new THREE.Color(0x38bdf8) } };
-    const innerAtmosMat = new THREE.ShaderMaterial({
-      vertexShader: ATMOS_VERTEX,
-      fragmentShader: ATMOS_INNER_FRAG,
-      uniforms: atmosUniforms,
-      blending: THREE.AdditiveBlending,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.FrontSide,
-    });
-    earthGroup.add(new THREE.Mesh(innerAtmosGeo, innerAtmosMat));
-
-    const outerAtmosGeo = new THREE.SphereGeometry(EARTH_RADIUS * 1.13, 64, 64);
-    const outerAtmosMat = new THREE.ShaderMaterial({
-      vertexShader: ATMOS_VERTEX,
-      fragmentShader: ATMOS_OUTER_FRAG,
-      uniforms: atmosUniforms,
+    const haloUniforms = {
+      uSunDir: { value: sunDirVec },
+      uColor: { value: new THREE.Color(0x5cc8ff) },
+      uCenter: { value: earthGroup.position.clone() },
+      uRadius: { value: EARTH_RADIUS },
+    };
+    const haloGeo = new THREE.SphereGeometry(EARTH_RADIUS * 1.24, 64, 64);
+    const haloMat = new THREE.ShaderMaterial({
+      vertexShader: HALO_VS,
+      fragmentShader: HALO_FS,
+      uniforms: haloUniforms,
       blending: THREE.AdditiveBlending,
       transparent: true,
       depthWrite: false,
       side: THREE.BackSide,
     });
-    earthGroup.add(new THREE.Mesh(outerAtmosGeo, outerAtmosMat));
+    earthGroup.add(new THREE.Mesh(haloGeo, haloMat));
 
     // Async real Earth + Cloud texture swaps
     const loader = new THREE.TextureLoader();
@@ -735,11 +794,9 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       '/textures/earth-day.jpg',
       (tex) => {
         if (disposed) { tex.dispose(); return; }
-        tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
         loadedRealTex = tex;
-        earthMat.map = tex;
-        earthMat.needsUpdate = true;
+        earthUniforms.uDay.value = tex;
         if (prefersReduced) renderer.render(scene, camera);
       },
       undefined,
@@ -749,10 +806,10 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       '/textures/earth-clouds.png',
       (tex) => {
         if (disposed) { tex.dispose(); return; }
+        tex.wrapS = THREE.RepeatWrapping;
         loadedCloudTex = tex;
-        cloudMat.map = tex;
-        cloudMat.opacity = 0.34;
-        cloudMat.needsUpdate = true;
+        earthUniforms.uClouds.value = tex;
+        earthUniforms.uHasClouds.value = 1;
         if (prefersReduced) renderer.render(scene, camera);
       },
       undefined,
@@ -762,12 +819,12 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     // ─── Crisp 3D Aerospace Target Reticle ───
     const reticleGroup = new THREE.Group();
     const coreDotGeo = new THREE.SphereGeometry(0.022, 16, 16);
-    const coreDotMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+    const coreDotMat = new THREE.MeshBasicMaterial({ color: 0xeef4fc });
     reticleGroup.add(new THREE.Mesh(coreDotGeo, coreDotMat));
 
     const ringInnerGeo = new THREE.RingGeometry(0.045, 0.052, 32);
     const ringInnerMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0x5cc8ff,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.95,
@@ -778,7 +835,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
     const ringOuterGeo = new THREE.RingGeometry(0.08, 0.085, 48);
     const ringOuterMat = new THREE.MeshBasicMaterial({
-      color: 0x2dd4bf,
+      color: 0x5be3a0,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.72,
@@ -791,14 +848,14 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       new THREE.Vector3(0, 0, 0.005),
       new THREE.Vector3(0, 0, 0.14),
     ]);
-    const tickMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 });
+    const tickMat = new THREE.LineBasicMaterial({ color: 0x5cc8ff, transparent: true, opacity: 0.9 });
     reticleGroup.add(new THREE.Line(tickGeo, tickMat));
     earthSpinner.add(reticleGroup);
 
-    // Secondary hover surface crosshair ring
+    // Secondary hover surface ring
     const hoverRingGeo = new THREE.RingGeometry(0.036, 0.043, 28);
     const hoverRingMat = new THREE.MeshBasicMaterial({
-      color: 0xff3b30,
+      color: 0x5cc8ff,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.85,
@@ -818,35 +875,33 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     // ─── Orbital Climate Sentinel Satellite ───
     const sat = buildSatellite();
     earthGroup.add(sat.group);
-    const satOrbit = buildOrbitEllipse(1.86, 1.72, 0.42, -0.24, 0x38bdf8, 0.36, false);
+    const satOrbit = buildOrbitEllipse(1.88, 1.74, 0.42, -0.24, 0x5cc8ff, 0.36, false);
     earthGroup.add(satOrbit.obj);
 
-    // ─── Collect geometries/materials for guaranteed StrictMode disposal ───
     const createdGeos: THREE.BufferGeometry[] = [
-      starGeo, warpGeo, earthGeo, cloudGeo, innerAtmosGeo, outerAtmosGeo,
+      starGeo, warpGeo, earthGeo, haloGeo,
       coreDotGeo, ringInnerGeo, ringOuterGeo, tickGeo, hoverRingGeo,
       satOrbit.obj.geometry, ...rocket.geos, ...sat.geos,
     ];
     const createdMats: THREE.Material[] = [
-      starMat, warpMat, earthMat, cloudMat, innerAtmosMat, outerAtmosMat,
+      starMat, warpMat, earthMat, haloMat,
       coreDotMat, ringInnerMat, ringOuterMat, tickMat, hoverRingMat,
       satOrbit.obj.material as THREE.Material, ...rocket.mats, ...sat.mats,
     ];
 
-    // Persistent ambient orbit arc (non-asteroid modes)
-    const ambientOrbit = buildOrbitEllipse(2.36, 1.9, -0.44, 0.34, 0x2dd4bf, 0.48, false);
+    const ambientOrbit = buildOrbitEllipse(2.38, 1.92, -0.44, 0.34, 0x5be3a0, 0.45, false);
     earthGroup.add(ambientOrbit.obj);
     createdGeos.push(ambientOrbit.obj.geometry);
     createdMats.push(ambientOrbit.obj.material as THREE.Material);
 
     const nodeGeo = new THREE.SphereGeometry(0.026, 12, 12);
     createdGeos.push(nodeGeo);
-    const ambientNodeMat = new THREE.MeshBasicMaterial({ color: 0x2dd4bf });
+    const ambientNodeMat = new THREE.MeshBasicMaterial({ color: 0x5be3a0 });
     createdMats.push(ambientNodeMat);
     const ambientNode = new THREE.Mesh(nodeGeo, ambientNodeMat);
     ambientOrbit.obj.add(ambientNode);
 
-    // ─── PortalGL Eclipse / Plasma Corona Sun (earth-sun mode) ───
+    // ─── Solar Plasma Centerpiece (earth-sun mode) ───
     const sunGroup = new THREE.Group();
     sunGroup.position.set(2.9, 1.38, -2.2);
     sunGroup.visible = false;
@@ -863,7 +918,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     createdGeos.push(sunGeo);
     createdMats.push(sunMat);
 
-    const sunGlowTex = createGlowTexture('rgba(255, 240, 180, 0.95)', 'rgba(234, 88, 12, 0.38)');
+    const sunGlowTex = createGlowTexture('rgba(255, 240, 180, 0.95)', 'rgba(245, 158, 11, 0.38)');
     const sunGlowMat = new THREE.SpriteMaterial({
       map: sunGlowTex,
       blending: THREE.AdditiveBlending,
@@ -876,17 +931,14 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     sunGroup.add(sunGlow);
     createdMats.push(sunGlowMat);
 
-    // Solar wind particles streaming from Sun toward Earth (active when sunspotsActive)
     const windCount = 180;
     const windPos = new Float32Array(windCount * 3);
     const windPhase = new Float32Array(windCount);
-    for (let i = 0; i < windCount; i++) {
-      windPhase[i] = Math.random();
-    }
+    for (let i = 0; i < windCount; i++) windPhase[i] = Math.random();
     const windGeo = new THREE.BufferGeometry();
     windGeo.setAttribute('position', new THREE.BufferAttribute(windPos, 3));
     const windMat = new THREE.PointsMaterial({
-      color: 0xfbbf24,
+      color: 0xffb347,
       size: 0.045,
       blending: THREE.AdditiveBlending,
       transparent: true,
@@ -899,26 +951,26 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     createdGeos.push(windGeo);
     createdMats.push(windMat);
 
-    // ─── Asteroid Deep-Space Threat Radar (asteroids mode) ───
+    // ─── Asteroid Orbital Radar (asteroids mode) ───
     const asteroidGroup = new THREE.Group();
     asteroidGroup.visible = false;
     earthGroup.add(asteroidGroup);
 
-    const lunarRing = buildOrbitEllipse(2.15, 2.15, 0.28, -0.1, 0x94a3b8, 0.48, true);
+    const lunarRing = buildOrbitEllipse(2.15, 2.15, 0.28, -0.1, 0x9eb3d1, 0.48, true);
     asteroidGroup.add(lunarRing.obj);
     createdGeos.push(lunarRing.obj.geometry);
     createdMats.push(lunarRing.obj.material as THREE.Material);
 
     const asteroidSpecs = [
-      { rx: 2.52, rz: 1.88, tiltX: 0.56, tiltZ: 0.34, color: 0xff3b30, speed: 0.46, phase: 0.2 },
-      { rx: 2.82, rz: 2.02, tiltX: -0.48, tiltZ: 0.65, color: 0x38bdf8, speed: 0.28, phase: 2.1 },
-      { rx: 2.6, rz: 2.18, tiltX: 0.9, tiltZ: -0.42, color: 0xff3b30, speed: 0.36, phase: 4.3 },
-      { rx: 2.28, rz: 1.98, tiltX: -0.78, tiltZ: -0.35, color: 0x38bdf8, speed: 0.31, phase: 1.4 },
+      { rx: 2.52, rz: 1.88, tiltX: 0.56, tiltZ: 0.34, color: 0xff7a7a, speed: 0.46, phase: 0.2 },
+      { rx: 2.82, rz: 2.02, tiltX: -0.48, tiltZ: 0.65, color: 0x5cc8ff, speed: 0.28, phase: 2.1 },
+      { rx: 2.6, rz: 2.18, tiltX: 0.9, tiltZ: -0.42, color: 0xff7a7a, speed: 0.36, phase: 4.3 },
+      { rx: 2.28, rz: 1.98, tiltX: -0.78, tiltZ: -0.35, color: 0x5cc8ff, speed: 0.31, phase: 1.4 },
     ];
     const asteroidDots: { mesh: THREE.Mesh; points: THREE.Vector3[]; speed: number; phase: number }[] = [];
 
     for (const spec of asteroidSpecs) {
-      const orb = buildOrbitEllipse(spec.rx, spec.rz, spec.tiltX, spec.tiltZ, spec.color, 0.68, false);
+      const orb = buildOrbitEllipse(spec.rx, spec.rz, spec.tiltX, spec.tiltZ, spec.color, 0.65, false);
       asteroidGroup.add(orb.obj);
       createdGeos.push(orb.obj.geometry);
       createdMats.push(orb.obj.material as THREE.Material);
@@ -937,7 +989,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
     const wireGeo = new THREE.IcosahedronGeometry(EARTH_RADIUS * 1.15, 2);
     const wireMat = new THREE.MeshBasicMaterial({
-      color: 0x34d399,
+      color: 0x5be3a0,
       wireframe: true,
       transparent: true,
       opacity: 0.16,
@@ -978,10 +1030,11 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       rocket.gantry.visible = false;
       warpLines.visible = false;
       warpMat.opacity = 0;
-      camera.position.z = propsRef.current.horizonMode ? 5.2 : targetZoomRef.current;
+      camera.position.set(0, 0, propsRef.current.horizonMode ? 5.2 : targetZoomRef.current);
+      camera.lookAt(0, 0, 0);
     };
 
-    // ─── Interaction: Drag, Zoom, Throttled Hover Crosshair, Click-to-Select ───
+    // ─── Interaction ───
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     const projVec = new THREE.Vector3();
@@ -1033,7 +1086,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       }
       if (!dragging) {
         const now = performance.now();
-        if (now - lastHoverTime < 60) return; // Throttled ~60ms hover raycast
+        if (now - lastHoverTime < 60) return;
         lastHoverTime = now;
         const hit = getEarthHit(e.clientX, e.clientY);
         if (hit && propsRef.current.mode === 'city') {
@@ -1045,7 +1098,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
           hoverRing.visible = true;
           const coords = vec3ToLatLon(localPt);
           if (cursorTextRef.current) {
-            cursorTextRef.current.textContent = `CURSOR · ${fmtCoordPair(coords.lat, coords.lon)} · CLICK TO SAMPLE`;
+            cursorTextRef.current.textContent = `${fmtCoordPair(coords.lat, coords.lon)} · Click to sample`;
           }
           if (cursorHudRef.current) cursorHudRef.current.style.opacity = '1';
         } else {
@@ -1068,7 +1121,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       dragging = false;
       setDraggingUi(false);
 
-      // Strict drag vs. click safety: < 5px travel AND < 350ms duration
       const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
       const dur = performance.now() - downTime;
       if (!propsRef.current.horizonMode && !introRunning && dist < 5 && dur < 350) {
@@ -1080,12 +1132,16 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       }
     };
 
+    // OrbitWatch smooth exponential zoom on plain wheel AND Shift+Scroll directly over 3D canvas
     const onWheel = (e: WheelEvent) => {
       if (propsRef.current.horizonMode || introRunning) return;
       if (e.shiftKey || e.target === renderer.domElement) {
         e.preventDefault();
-        const delta = Math.sign(e.deltaY) * 0.42;
-        targetZoomRef.current = THREE.MathUtils.clamp(targetZoomRef.current + delta, MIN_ZOOM, MAX_ZOOM);
+        targetZoomRef.current = THREE.MathUtils.clamp(
+          targetZoomRef.current * Math.exp(e.deltaY * 0.0012),
+          MIN_ZOOM,
+          MAX_ZOOM,
+        );
         if (prefersReduced) {
           camera.position.z = targetZoomRef.current;
           renderer.render(scene, camera);
@@ -1110,13 +1166,10 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     };
     window.addEventListener('resize', onResize);
 
-    // Reusable colors
-    const colorCyan = new THREE.Color(0x38bdf8);
-    const colorSolar = new THREE.Color(0x60a5fa);
-    const colorAsteroid = new THREE.Color(0xff3b30);
-    const colorCsv = new THREE.Color(0x34d399);
-    const lightWarmWhite = new THREE.Color(0xfff8e7);
-    const lightSolarBoost = new THREE.Color(0xffdfa3);
+    const colorCyan = new THREE.Color(0x5cc8ff);
+    const colorSolar = new THREE.Color(0xffb347);
+    const colorAsteroid = new THREE.Color(0x818cf8);
+    const colorCsv = new THREE.Color(0x5be3a0);
 
     let rafId = 0;
     let paused = document.hidden;
@@ -1137,7 +1190,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       pinNormal.copy(projVec).sub(earthGroup.position).normalize();
       camDir.copy(camera.position).sub(projVec).normalize();
 
-      // Fade out cleanly when city rotates behind Earth
       const facing = pinNormal.dot(camDir);
       if (facing <= 0.08) {
         el.style.opacity = '0';
@@ -1148,8 +1200,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       const sx = (projVec.x * 0.5 + 0.5) * w;
       const sy = (-projVec.y * 0.5 + 0.5) * h;
 
-      // Clamp/fade smoothly near edges or bottom chart dock
-      if (sx < 28 || sx > w - 180 || sy < 70 || sy > h - 178) {
+      if (sx < 28 || sx > w - 180 || sy < 76 || sy > h - 182) {
         el.style.opacity = '0';
         return;
       }
@@ -1163,7 +1214,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       const p = propsRef.current;
       const lerp = instant ? 1 : Math.min(1, dt * 4.2);
 
-      // Update reticle & smoothly rotate Earth to face newly chosen coordinates
       const lat = p.lat ?? DEFAULT_LAT;
       const lon = p.lon ?? DEFAULT_LON;
       const cityKey = `${lat},${lon}`;
@@ -1177,80 +1227,92 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         userOffsetY = 0;
       }
 
-      // ─── 3-Beat Rocket Launch Choreography ───
+      // Advance cloud offset smoothly in single shader pass
+      if (!instant && !prefersReduced && earthUniforms.uHasClouds.value > 0.5) {
+        earthUniforms.uCloudOffset.value += dt * 0.003;
+      }
+
+      // ─── Surface-to-Space Rocket Launch (INTRO_DURATION_MS = 3200) ───
       if (introRunning) {
         const prog = Math.min(1, (nowMs - introStartMs) / INTRO_DURATION_MS);
         p.onIntroFrame?.(prog);
 
-        rocket.root.visible = prog < 0.84;
-        rocket.gantry.visible = prog < 0.36;
+        const climbT = easeInOutCubic(Math.max(0, (prog - 0.14) / 0.86));
+        const earthScale = THREE.MathUtils.lerp(2.55, 1.0, climbT);
+        const earthY = THREE.MathUtils.lerp(-3.55, 0.22, climbT);
+        const earthZ = THREE.MathUtils.lerp(-0.4, 0.0, climbT);
 
-        // Tuck Earth dimly in deep background during Beat 1–2, then emerge into Beat 3 lock
-        if (prog < 0.68) {
-          earthGroup.scale.setScalar(0.55 + prog * 0.25);
-          earthGroup.position.set(0.55, 0.08, -2.4 + prog * 2.2);
-          camera.position.z = 5.8 - prog * 0.4;
-        } else {
-          const t3 = (prog - 0.68) / 0.32;
-          const eased = 1 - Math.pow(1 - t3, 3);
-          earthGroup.scale.setScalar(THREE.MathUtils.lerp(0.72, 1.0, eased));
-          earthGroup.position.set(
-            THREE.MathUtils.lerp(0.55, 0, eased),
-            THREE.MathUtils.lerp(0.08, 0.24, eased),
-            THREE.MathUtils.lerp(-0.9, 0, eased),
-          );
-          camera.position.z = THREE.MathUtils.lerp(5.53, DEFAULT_ZOOM, eased);
-        }
+        earthGroup.scale.setScalar(earthScale);
+        earthGroup.position.set(0, earthY, earthZ);
+        haloUniforms.uCenter.value.copy(earthGroup.position);
+        haloUniforms.uRadius.value = EARTH_RADIUS * earthScale;
 
-        // Beat 1 (0.00 - 0.35): Vertical pad ignition + flicker + gantry drop
-        if (prog < 0.35) {
-          const b1 = prog / 0.35;
-          const vib = Math.sin(elapsed * 65) * 0.012;
-          const lift = Math.pow(b1, 2.2) * 1.1;
-          rocket.root.position.set(-0.95 + vib, -0.55 + lift, 0.8);
+        const surfaceY = earthY + EARTH_RADIUS * earthScale;
+
+        camera.position.z = THREE.MathUtils.lerp(3.15, DEFAULT_ZOOM, easeInOutCubic(prog));
+        camera.position.y = THREE.MathUtils.lerp(0.28, 0.0, easeOutCubic(prog));
+        camera.lookAt(0, THREE.MathUtils.lerp(0.22, 0.0, easeOutCubic(prog)), 0);
+
+        earthSpinner.rotation.x = THREE.MathUtils.lerp(earthSpinner.rotation.x, goalRotX, 0.08);
+        earthSpinner.rotation.y = THREE.MathUtils.lerp(earthSpinner.rotation.y, goalRotY, 0.08);
+
+        rocket.root.visible = prog < 0.86;
+        rocket.gantry.visible = prog < 0.34;
+
+        if (prog < 0.28) {
+          const t1 = prog / 0.28;
+          const vib = Math.sin(elapsed * 70) * 0.008 * (1 - t1 * 0.4);
+          const altitude = easeInQuad(t1) * 0.65;
+          rocket.root.scale.setScalar(0.58);
+          rocket.root.position.set(vib, surfaceY + 0.34 + altitude, 0.25);
           rocket.root.rotation.set(0, 0, 0);
-          rocket.gantry.position.set(-0.95, -0.55 - Math.pow(b1, 2.4) * 3.8, 0.8);
-          rocket.plume1.scale.set(1, 0.85 + Math.abs(Math.sin(elapsed * 58)) * 0.55, 1);
+          rocket.stage1.position.set(0, 0, 0);
+          rocket.stage1.rotation.set(0, 0, 0);
+          rocket.stage2.position.set(0, 0, 0);
+          for (const m of rocket.stage1Mats) m.opacity = 1;
+
+          rocket.gantry.scale.setScalar(0.58);
+          rocket.gantry.position.set(0, surfaceY + 0.34, 0.25);
+          rocket.plume1.scale.set(1.1, 0.75 + Math.abs(Math.sin(elapsed * 65)) * 0.65, 1.1);
           rocket.plume2.scale.set(0, 0, 0);
           warpLines.visible = false;
         } else if (prog < 0.68) {
-          // Beat 2 (0.35 - 0.68): Pitch-over, Stage Separation at 0.48, Warp Streaks
-          const b2 = (prog - 0.35) / 0.33;
-          const easedPitch = 1 - Math.pow(1 - Math.min(1, b2 * 1.4), 2);
-          rocket.root.position.set(-0.95 + b2 * 1.65, 0.55 + b2 * 0.25, 0.8);
-          rocket.root.rotation.set(0, 0, -easedPitch * (Math.PI / 2));
+          const t2 = (prog - 0.28) / 0.4;
+          const arcX = easeInQuad(t2) * 1.45;
+          const arcY = surfaceY + 0.99 + t2 * 1.25;
+          const pitch = -easeInOutCubic(t2) * 0.95;
+          rocket.root.scale.setScalar(THREE.MathUtils.lerp(0.58, 0.36, t2));
+          rocket.root.position.set(arcX, arcY, 0.25 + t2 * 0.4);
+          rocket.root.rotation.set(0, 0, pitch);
 
-          // Warp streaks burst
           warpLines.visible = true;
-          warpMat.opacity = Math.sin(b2 * Math.PI) * 0.72;
+          warpMat.opacity = Math.sin(t2 * Math.PI) * 0.42;
           const arr = warpGeo.attributes.position.array as Float32Array;
           for (let i = 0; i < warpCount; i++) {
-            const sp = warpSpeeds[i] * dt;
-            arr[i * 6 + 2] += sp;
-            arr[i * 6 + 5] += sp;
-            if (arr[i * 6 + 2] > 6) {
-              const nz = -14 + Math.random() * 4;
-              arr[i * 6 + 2] = nz;
-              arr[i * 6 + 5] = nz + 1.4;
+            arr[i * 6 + 1] -= warpSpeeds[i] * 0.65 * dt;
+            arr[i * 6 + 4] -= warpSpeeds[i] * 0.65 * dt;
+            if (arr[i * 6 + 1] < -6) {
+              const ny = 6 + Math.random() * 3;
+              arr[i * 6 + 1] = ny;
+              arr[i * 6 + 4] = ny + 0.7;
             }
           }
           warpGeo.attributes.position.needsUpdate = true;
 
-          if (prog >= 0.48) {
-            const sep = (prog - 0.48) / 0.2;
-            rocket.stage1.position.y = -sep * 1.9;
-            rocket.stage1.rotation.z = sep * 0.55;
-            for (const m of rocket.stage1Mats) m.opacity = Math.max(0, 1 - sep * 1.15);
-            rocket.plume1.scale.set(1 - sep * 0.8, 0.5 * (1 - sep), 1 - sep * 0.8);
-            rocket.stage2.position.y = sep * 1.5;
-            const p2 = 0.9 + Math.abs(Math.sin(elapsed * 62)) * 0.5;
-            rocket.plume2.scale.set(1, p2, 1);
+          if (prog >= 0.5) {
+            const sep = (prog - 0.5) / 0.18;
+            rocket.stage1.position.y = -sep * 1.8;
+            rocket.stage1.rotation.z = sep * 0.45;
+            for (const m of rocket.stage1Mats) m.opacity = Math.max(0, 1 - sep * 1.2);
+            rocket.plume1.scale.setScalar(Math.max(0, 1 - sep * 1.3));
+            rocket.stage2.position.y = sep * 1.1;
+            rocket.plume2.scale.set(0.95, 0.9 + Math.abs(Math.sin(elapsed * 60)) * 0.45, 0.95);
           }
         } else {
-          // Beat 3 (0.68 - 1.00): Rocket exits right, cockpit lock onto live Earth
-          const b3 = (prog - 0.68) / 0.32;
-          rocket.root.position.set(0.7 + b3 * 5.2, 0.8 + b3 * 0.2, 0.8);
-          warpMat.opacity = Math.max(0, (1 - b3 * 2.4) * 0.5);
+          const t3 = (prog - 0.68) / 0.32;
+          rocket.root.position.set(1.45 + t3 * 2.8, surfaceY + 2.24 + t3 * 1.4, 0.65);
+          rocket.root.scale.setScalar(Math.max(0.01, 0.36 * (1 - t3 * 0.9)));
+          warpMat.opacity = Math.max(0, (1 - t3 * 2.5) * 0.35);
           warpLines.visible = warpMat.opacity > 0.01;
         }
 
@@ -1270,6 +1332,8 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
           rocket.gantry.visible = false;
           warpLines.visible = false;
           warpMat.opacity = 0;
+          camera.position.set(0, 0, DEFAULT_ZOOM);
+          camera.lookAt(0, 0, 0);
           p.onIntroComplete?.();
         }
         return;
@@ -1285,7 +1349,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       asteroidGroup.visible = p.mode === 'asteroids';
       csvGroup.visible = p.mode === 'csv';
 
-      const targetAtmos =
+      const targetAtm =
         p.mode === 'earth-sun'
           ? colorSolar
           : p.mode === 'asteroids'
@@ -1293,12 +1357,9 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
             : p.mode === 'csv'
               ? colorCsv
               : colorCyan;
-      atmosUniforms.uColor.value.lerp(targetAtmos, lerp);
-      sunLight.color.lerp(p.mode === 'earth-sun' ? lightSolarBoost : lightWarmWhite, lerp);
-      const targetIntensity = p.mode === 'earth-sun' ? (p.sunspotsActive ? 3.15 : 2.35) : 2.65;
-      sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, targetIntensity, lerp);
+      earthUniforms.uAtmColor.value.lerp(targetAtm, lerp);
+      haloUniforms.uColor.value.lerp(targetAtm, lerp);
 
-      // Animated Eclipse / Volumetric Solar Corona
       if (sunGroup.visible) {
         sunUniforms.uTime.value = elapsed;
         sunUniforms.uBoost.value = p.sunspotsActive ? 1.0 : 0.35;
@@ -1308,7 +1369,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         sunGlowMat.opacity = p.sunspotsActive ? 0.96 : 0.72;
       }
 
-      // Solar-wind particle stream from Sun toward Earth
       if (solarWind.visible) {
         const wArr = windGeo.attributes.position.array as Float32Array;
         for (let i = 0; i < windCount; i++) {
@@ -1323,20 +1383,23 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         windGeo.attributes.position.needsUpdate = true;
       }
 
-      // Populous Horizon transition in Studio / Draw
-      const targetY = p.horizonMode ? -2.35 : 0.24;
+      const targetY = p.horizonMode ? -2.35 : 0.22;
       const targetScale = p.horizonMode ? 1.4 : 1.0;
       earthGroup.position.x = THREE.MathUtils.lerp(earthGroup.position.x, 0, lerp);
       earthGroup.position.y = THREE.MathUtils.lerp(earthGroup.position.y, targetY, lerp);
       earthGroup.position.z = THREE.MathUtils.lerp(earthGroup.position.z, 0, lerp);
       earthGroup.scale.setScalar(THREE.MathUtils.lerp(earthGroup.scale.x, targetScale, lerp));
 
+      haloUniforms.uCenter.value.copy(earthGroup.position);
+      haloUniforms.uRadius.value = EARTH_RADIUS * earthGroup.scale.x;
+
       const goalZ = p.horizonMode ? 5.2 : targetZoomRef.current;
-      camera.position.z = instant ? goalZ : camera.position.z + (goalZ - camera.position.z) * 0.08;
+      camera.position.z = instant ? goalZ : camera.position.z + (goalZ - camera.position.z) * 0.09;
+      camera.position.y = THREE.MathUtils.lerp(camera.position.y, 0, lerp);
+      camera.lookAt(0, 0, 0);
 
       if (!instant && !dragging && !prefersReduced) {
-        userOffsetY += dt * (p.mode === 'city' ? 0.015 : 0.075);
-        cloudMesh.rotation.y += dt * 0.018;
+        userOffsetY += dt * (p.mode === 'city' ? 0.014 : 0.065);
       }
 
       earthSpinner.rotation.x = THREE.MathUtils.lerp(earthSpinner.rotation.x, goalRotX + userOffsetX, lerp * 1.4);
@@ -1350,7 +1413,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         ringOuterMat.opacity = prefersReduced ? 0.7 : 0.35 + (1.12 - pOuter) * 0.9;
       }
 
-      // Update Sentinel Satellite on inclined orbit
       if (sat.group.visible) {
         const idx = Math.floor((((elapsed * 0.22) % (Math.PI * 2)) / (Math.PI * 2)) * satOrbit.points.length);
         const nextIdx = (idx + 2) % satOrbit.points.length;
@@ -1358,16 +1420,14 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         const ahead = satOrbit.points[nextIdx].clone().applyEuler(satOrbit.obj.rotation);
         sat.group.position.copy(pt);
         sat.group.lookAt(ahead);
-        sat.beaconMat.color.setHex(Math.sin(elapsed * 6) > 0 ? 0xe0f2fe : 0x38bdf8);
+        sat.beaconMat.color.setHex(Math.sin(elapsed * 6) > 0 ? 0xeef4fc : 0x5cc8ff);
       }
 
-      // Update ambient orbit node
       if (ambientOrbit.obj.visible) {
         const idx = Math.floor((((elapsed * 0.17 + 2.8) % (Math.PI * 2)) / (Math.PI * 2)) * ambientOrbit.points.length);
         ambientNode.position.copy(ambientOrbit.points[Math.abs(idx) % ambientOrbit.points.length]);
       }
 
-      // Update Asteroid Threat Radar nodes
       if (asteroidGroup.visible) {
         for (const orb of asteroidDots) {
           const idx = Math.floor((((elapsed * orb.speed + orb.phase) % (Math.PI * 2)) / (Math.PI * 2)) * orb.points.length);
@@ -1453,19 +1513,20 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     return <FallbackBackdrop mode={props.mode} horizonMode={props.horizonMode} />;
   }
 
-  const cursorClass = props.horizonMode || props.introActive
-    ? 'pointer-events-none'
-    : draggingUi
-      ? 'cursor-grabbing'
-      : hoverGlobe
-        ? 'cursor-crosshair'
-        : 'cursor-grab';
+  const cursorClass =
+    props.horizonMode || props.introActive
+      ? 'pointer-events-none'
+      : draggingUi
+        ? 'cursor-grabbing'
+        : hoverGlobe
+          ? 'cursor-crosshair'
+          : 'cursor-grab';
 
   return (
     <>
       <div ref={containerRef} aria-hidden="true" className={`fixed inset-0 z-0 ${cursorClass}`} />
 
-      {/* 3D-to-2D Projected City Callout Leader Line (hidden on <768px, DOM-ref mutated at 60fps) */}
+      {/* 3D-to-2D Projected City Callout Leader Line (clean OrbitWatch style, hidden <768px) */}
       <div
         ref={leaderRef}
         aria-hidden="true"
@@ -1473,15 +1534,15 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         style={{ opacity: 0, willChange: 'transform, opacity' }}
       >
         <div className="relative">
-          <span className="absolute -top-1 -left-1 h-2 w-2 rounded-full border border-accent bg-[#050914]" />
-          <svg width="56" height="28" viewBox="0 0 56 28" className="absolute -top-7 left-0 overflow-visible">
-            <polyline points="0,28 18,4 56,4" fill="none" stroke="rgba(56,189,248,0.75)" strokeWidth="1" />
+          <span className="absolute -top-1 -left-1 h-2 w-2 rounded-full border border-accent bg-surface" />
+          <svg width="52" height="24" viewBox="0 0 52 24" className="absolute -top-6 left-0 overflow-visible">
+            <polyline points="0,24 16,4 52,4" fill="none" stroke="rgba(92,200,255,0.7)" strokeWidth="1" />
           </svg>
-          <div className="hud-chamfer-sm absolute -top-10 left-[56px] border border-accent/45 bg-[#050914]/90 px-2.5 py-1 whitespace-nowrap">
-            <span ref={leaderNameRef} className="block font-mono text-[10px] font-semibold tracking-[0.14em] text-ink">
-              {(props.cityName ?? 'Mumbai').split(',')[0].toUpperCase()}
+          <div className="obs-panel absolute -top-10 left-[52px] rounded-lg px-2.5 py-1 whitespace-nowrap">
+            <span ref={leaderNameRef} className="block text-xs font-semibold text-ink">
+              {(props.cityName ?? 'Mumbai').split(',')[0]}
             </span>
-            <span ref={leaderMetaRef} className="block font-mono text-[9px] text-accent tabular-nums">
+            <span ref={leaderMetaRef} className="block font-mono text-[10px] text-accent tabular-nums">
               {fmtCoordPair(props.lat ?? DEFAULT_LAT, props.lon ?? DEFAULT_LON)}
               {props.cityDelta ? ` · ${props.cityDelta}` : ''}
             </span>
@@ -1489,50 +1550,50 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         </div>
       </div>
 
-      {/* Live hover cursor coordinate readout bottom-left above telemetry dock */}
+      {/* Live hover cursor coordinate readout (clean .obs-panel, zero red border) */}
       <div
         ref={cursorHudRef}
         aria-hidden="true"
-        className="pointer-events-none fixed bottom-[174px] left-6 z-20 hidden border border-[#ff3b30]/45 bg-black/80 px-2.5 py-1 font-mono text-[9px] tracking-[0.14em] text-ink uppercase transition-opacity duration-150 lg:block"
+        className="obs-panel pointer-events-none fixed bottom-[184px] left-5 z-20 hidden rounded-lg px-3 py-1.5 font-mono text-xs text-accent transition-opacity duration-150 lg:block"
         style={{ opacity: 0 }}
       >
-        <span ref={cursorTextRef}>CURSOR · --</span>
+        <span ref={cursorTextRef}>--</span>
       </div>
 
       {/* Floating Zoom Micro-Controls (Observatory mode only) */}
       {!props.horizonMode && !props.introActive && (
-        <div className="pointer-events-auto fixed right-3 bottom-[168px] z-20 hidden flex-col items-end gap-1.5 sm:flex lg:right-6 lg:bottom-[176px]">
-          <div className="hud-glass hud-chamfer-sm flex items-center divide-x divide-white/10">
+        <div className="pointer-events-auto fixed right-4 bottom-[180px] z-20 hidden flex-col items-end gap-1.5 sm:flex lg:right-5 lg:bottom-[184px]">
+          <div className="obs-panel flex items-center divide-x divide-line rounded-lg">
             <button
               type="button"
               onClick={() => adjustZoom(-0.7)}
               aria-label="Zoom in"
               title="Zoom in"
-              className="p-1.5 text-muted transition-colors hover:text-accent"
+              className="p-2 text-muted transition-colors hover:text-accent"
             >
-              <Plus size={12} aria-hidden="true" />
+              <Plus size={13} aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={() => adjustZoom(0.7)}
               aria-label="Zoom out"
               title="Zoom out"
-              className="p-1.5 text-muted transition-colors hover:text-accent"
+              className="p-2 text-muted transition-colors hover:text-accent"
             >
-              <Minus size={12} aria-hidden="true" />
+              <Minus size={13} aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={resetZoom}
               aria-label="Reset zoom"
               title="Reset zoom"
-              className="p-1.5 text-muted transition-colors hover:text-ink"
+              className="p-2 text-muted transition-colors hover:text-ink"
             >
-              <RotateCcw size={11} aria-hidden="true" />
+              <RotateCcw size={12} aria-hidden="true" />
             </button>
           </div>
-          <p className="pointer-events-none font-mono text-[9px] tracking-[0.14em] text-muted/75 uppercase">
-            Drag to orbit · Shift+Scroll to zoom · Click Earth to sample
+          <p className="pointer-events-none caption-label text-[11px]">
+            Drag to orbit · Scroll to zoom · Click globe
           </p>
         </div>
       )}

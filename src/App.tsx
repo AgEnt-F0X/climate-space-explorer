@@ -112,11 +112,11 @@ function formatCoords(lat: number, lon: number): string {
 }
 
 function datasetEyebrow(dataset: ScienceDataset): string {
-  if (dataset.kind === 'city') return `[ERA5 · ${dataset.startYear}–${dataset.endYear}]`;
-  if (dataset.kind === 'earth-sun') return `[NASA GISS × SILSO · ${dataset.startYear}–${dataset.endYear}]`;
-  if (dataset.kind === 'asteroids') return '[JPL CNEOS · ≤ 5 LD]';
-  if (dataset.xUnit === 'index') return `[CSV · ROWS ${dataset.startYear}–${dataset.endYear}]`;
-  return `[CSV · ${dataset.startYear}–${dataset.endYear}]`;
+  if (dataset.kind === 'city') return `ERA5 reanalysis · ${dataset.startYear}–${dataset.endYear}`;
+  if (dataset.kind === 'earth-sun') return `NASA GISS × SILSO · ${dataset.startYear}–${dataset.endYear}`;
+  if (dataset.kind === 'asteroids') return 'JPL CNEOS · within 5 lunar distances';
+  if (dataset.xUnit === 'index') return `Uploaded CSV · rows ${dataset.startYear}–${dataset.endYear}`;
+  return `Uploaded CSV · ${dataset.startYear}–${dataset.endYear}`;
 }
 
 function starterChipsFor(dataset: ScienceDataset, masked: boolean): readonly [string, string] {
@@ -181,11 +181,11 @@ function BirthYearInput({
   return (
     <label
       title={disabled ? (note ?? undefined) : undefined}
-      className={`inline-flex shrink-0 items-center gap-1.5 border bg-black/80 px-2.5 py-1.5 transition-colors ${
-        birthYear.error ? 'border-coral' : 'border-white/20 focus-within:border-accent'
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border bg-canvas/70 px-2.5 py-1.5 transition-colors ${
+        birthYear.error ? 'border-coral' : 'border-line focus-within:border-accent'
       } ${disabled ? 'opacity-50' : ''}`}
     >
-      <span className="whitespace-nowrap font-mono text-[10px] tracking-wider text-muted uppercase">
+      <span className="whitespace-nowrap text-xs font-medium text-muted">
         Born in
       </span>
       <input
@@ -555,7 +555,7 @@ function ExplorerWorkspace({
   const peakLabel =
     visibleDataset.xUnit === 'index' ? `ROW ${Math.round(stats.max.x)}` : String(Math.round(stats.max.x));
   const deltaObj = stats.deltaSinceYear && !('error' in stats.deltaSinceYear) ? stats.deltaSinceYear : null;
-  const kpiDeltaLabel = deltaObj && birthYear.year !== null ? `DELTA SINCE ${deltaObj.year}` : 'OVERALL DELTA';
+  const kpiDeltaLabel = deltaObj && birthYear.year !== null ? `Since ${deltaObj.year}` : 'Overall change';
   const kpiDeltaValue = deltaObj
     ? formatChange(deltaObj.change, stats.unit)
     : formatChange(stats.last.y - stats.first.y, stats.unit);
@@ -569,16 +569,16 @@ function ExplorerWorkspace({
 
   return (
     <>
-      {/* ─── STATE 1: OBSERVATORY (Default Full-3D Landing View) ─── */}
+      {/* ─── STATE 1: OBSERVATORY (OrbitWatch Floating Cards + Bottom Chart Dock) ─── */}
       {view === 'observatory' && (
         <div className="pointer-events-none relative z-10 flex flex-1 flex-col justify-between">
-          {/* Upper HUD row: Left frameless telemetry + Right SOF-3 Intel Inset */}
-          <div className="flex flex-col justify-between gap-4 px-3 pt-4 sm:flex-row sm:items-start lg:px-6 lg:pt-6">
-            {/* Upper-Left Frameless Telemetry */}
-            <div className="pointer-events-auto max-w-xs space-y-3">
+          {/* Upper HUD row */}
+          <div className="flex flex-col justify-between gap-4 px-3 pt-4 sm:flex-row sm:items-start lg:px-5 lg:pt-5">
+            {/* Upper-Left Floating Dataset Card */}
+            <div className="obs-panel pointer-events-auto w-full max-w-xs space-y-3 p-4">
               <div>
-                <p className="telemetry-eyebrow text-accent">{datasetEyebrow(dataset)}</p>
-                <h1 className="font-display mt-1 text-2xl font-bold leading-tight text-ink lg:text-3xl">
+                <p className="caption-label text-accent">{datasetEyebrow(dataset)}</p>
+                <h1 className="heading-hero mt-1">
                   {dataset.title}
                 </h1>
               </div>
@@ -604,29 +604,29 @@ function ExplorerWorkspace({
               {(statusNotices.length > 0 || birthYearNotice) && (
                 <div className="space-y-0.5" aria-live="polite">
                   {statusNotices.map((n) => (
-                    <p key={n.text} role="status" className={`font-mono text-[10px] ${n.tone === 'error' ? 'text-coral' : 'text-muted'}`}>
+                    <p key={n.text} role="status" className={`text-xs ${n.tone === 'error' ? 'text-coral' : 'text-muted'}`}>
                       {n.text}
                     </p>
                   ))}
                   {birthYearNotice && (
-                    <p id="birth-year-note" role="status" className={`font-mono text-[10px] ${birthYearNotice.tone === 'error' ? 'text-coral' : 'text-muted'}`}>
+                    <p id="birth-year-note" role="status" className={`text-xs ${birthYearNotice.tone === 'error' ? 'text-coral' : 'text-muted'}`}>
                       {birthYearNotice.text}
                     </p>
                   )}
                 </div>
               )}
 
-              {/* 2 Frameless Hairline KPI Callouts */}
-              <div className="grid grid-cols-2 gap-4 border-t border-white/15 pt-2.5">
+              {/* 2 clean KPI figures */}
+              <div className="grid grid-cols-2 gap-4 border-t border-line pt-3">
                 <div>
-                  <p className="telemetry-eyebrow">{kpiDeltaLabel}</p>
-                  <p className="mt-1 font-mono text-sm font-semibold text-accent tabular-nums">
+                  <p className="caption-label">{kpiDeltaLabel}</p>
+                  <p className="mt-1 font-mono text-base font-semibold text-accent tabular-nums">
                     {kpiDeltaValue}
                   </p>
                 </div>
                 <div>
-                  <p className="telemetry-eyebrow">PEAK</p>
-                  <p className="mt-1 font-mono text-sm font-semibold text-ink tabular-nums">
+                  <p className="caption-label">Peak</p>
+                  <p className="mt-1 font-mono text-base font-semibold text-ink tabular-nums">
                     {peakLabel}
                   </p>
                 </div>
@@ -639,71 +639,69 @@ function ExplorerWorkspace({
               )}
             </div>
 
-            {/* Upper-Right SOF-3 Intel Inset (Chamfered Avionics Panel) */}
+            {/* Upper-Right Clean AI Brief Card */}
             <aside
-              aria-label="SOF-3 Intelligence summary"
-              className="hud-glass hud-chamfer pointer-events-auto relative w-full border-t-accent/60 p-3.5 sm:w-[300px]"
+              aria-label="AI brief summary"
+              className="obs-panel pointer-events-auto w-full p-4 sm:w-[320px]"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="telemetry-eyebrow">SOF-3 · BRIEF</span>
+                <span className="caption-label">Summary</span>
                 {explainer.status === 'enhancing' ? (
-                  <Badge tone="accent" className="animate-pulse">◌ Enhancing</Badge>
+                  <Badge tone="accent" className="animate-pulse">Enhancing…</Badge>
                 ) : explainer.source === 'ai' ? (
-                  <Badge tone="ok">● AI · Gemini</Badge>
+                  <Badge tone="ok">AI · Gemini</Badge>
                 ) : (
-                  <Badge tone="solar">○ Template</Badge>
+                  <Badge tone="solar">Offline template</Badge>
                 )}
               </div>
 
               {explainer.data && (
                 <div className="mt-2.5 space-y-1.5">
-                  <p className="font-display text-sm font-semibold leading-snug text-ink">
+                  <p className="text-sm font-semibold leading-snug text-ink">
                     {explainer.data.headline}
                   </p>
                   {explainer.data.bullets[0] && (
-                    <p className="line-clamp-2 text-[11px] leading-4 text-muted">
+                    <p className="line-clamp-2 text-xs leading-5 text-muted">
                       {explainer.data.bullets[0]}
                     </p>
                   )}
                 </div>
               )}
 
-              <div className="mt-3 grid grid-cols-2 gap-2 border-t border-white/10 pt-2.5">
+              <div className="mt-3.5 grid grid-cols-2 gap-2 border-t border-line pt-3">
                 <button
                   type="button"
                   onClick={() => onOpenDrawer('brief')}
-                  className="inline-flex items-center justify-center gap-1 border border-white/20 bg-black px-2 py-1.5 font-mono text-[10px] font-medium tracking-wider text-ink uppercase transition-colors hover:border-accent hover:text-accent"
+                  className="obs-btn-ghost inline-flex items-center justify-center gap-1.5 text-xs"
                 >
-                  Intel Dossier
-                  <ArrowRight size={11} aria-hidden="true" />
+                  Open dossier
+                  <ArrowRight size={13} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenDrawer('ask')}
-                  className="inline-flex items-center justify-center gap-1 border border-white/20 bg-black px-2 py-1.5 font-mono text-[10px] font-medium tracking-wider text-muted uppercase transition-colors hover:border-white/45 hover:text-ink"
+                  className="obs-btn-ghost inline-flex items-center justify-center gap-1.5 text-xs"
                 >
-                  <MessageSquare size={11} aria-hidden="true" />
-                  Ask Chart
+                  <MessageSquare size={13} aria-hidden="true" />
+                  Ask chart
                 </button>
               </div>
             </aside>
           </div>
 
-          {/* Bottom Full-Width Telemetry Dock */}
-          <div className="hud-glass pointer-events-auto mt-auto border-x-0 border-b-0 px-3 py-3 lg:px-6">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:gap-6">
-              {/* Left: Giant tabular monospace hero readout */}
-              <div className="shrink-0 lg:w-[220px]">
+          {/* Bottom Full-Width Solid Chart Dock (ZERO backdrop-filter over SVG chart) */}
+          <div className="obs-chart-surface pointer-events-auto mx-3 mt-auto mb-3 px-4 py-3.5 lg:mx-5 lg:mb-4 lg:px-5">
+            <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:gap-6">
+              <div className="shrink-0 lg:w-[210px]">
                 <p className="font-mono text-3xl font-semibold leading-none tracking-tight text-ink tabular-nums lg:text-4xl">
                   {hero.value}
                 </p>
-                <p className="telemetry-eyebrow mt-2 text-accent/90">{hero.sub}</p>
+                <p className="caption-label mt-2 text-accent">{hero.sub}</p>
               </div>
 
-              {/* Center: Compact 132px live ChartCanvas preview */}
               <div
-                className="relative h-[132px] min-w-0 flex-1 border border-white/10 bg-[#050810] px-1 pt-1"
-                title="Hover for exact values, or click Expand Chart"
+                className="relative h-[132px] min-w-0 flex-1 rounded-xl border border-line bg-canvas/55 px-1 pt-1"
+                title="Hover for exact values, or click Expand chart"
               >
                 <ChartCanvas
                   dataset={dataset}
@@ -714,26 +712,25 @@ function ExplorerWorkspace({
                 />
               </div>
 
-              {/* Right: Primary CTAs */}
-              <div className="flex shrink-0 flex-row gap-2 lg:flex-col lg:w-[178px]">
+              <div className="flex shrink-0 flex-row gap-2 lg:w-[172px] lg:flex-col">
                 <button
                   type="button"
                   onClick={() => {
                     onModeChange('explore');
                     onViewChange('studio');
                   }}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 border border-white/25 bg-black/60 px-3 py-2 font-mono text-[11px] font-medium tracking-wider text-ink uppercase transition-colors hover:border-white/55 hover:bg-white/5"
+                  className="obs-btn-ghost inline-flex flex-1 items-center justify-center gap-1.5 text-xs"
                 >
-                  <Maximize2 size={12} aria-hidden="true" />
-                  Expand Chart
+                  <Maximize2 size={13} aria-hidden="true" />
+                  Expand chart
                 </button>
                 <button
                   type="button"
                   onClick={onOpenDrawStudio}
-                  className="cta-draw-pill inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-2.5 font-mono text-[11px] font-bold tracking-wider uppercase"
+                  className="obs-btn-primary inline-flex flex-1 items-center justify-center gap-1.5 text-xs"
                 >
                   <PencilLine size={13} aria-hidden="true" />
-                  ✦ Draw It First
+                  Draw it first
                 </button>
               </div>
             </div>
@@ -741,28 +738,27 @@ function ExplorerWorkspace({
         </div>
       )}
 
-      {/* ─── STATE 2: STUDIO / DRAW (Populous Planetary Horizon + Uncontested SVG Stage) ─── */}
+      {/* ─── STATE 2: STUDIO / DRAW (Solid #101b2e Chart Deck over OrbitWatch Horizon) ─── */}
       {view === 'studio' && (
-        <div className="pointer-events-none relative z-10 flex flex-1 flex-col px-3 py-4 lg:px-6 lg:py-5">
-          {/* Solid #050810 stage: ZERO backdrop-filter, ZERO CSS 3D transform */}
+        <div className="pointer-events-none relative z-10 flex flex-1 flex-col px-3 py-4 lg:px-5 lg:py-5">
           <section
             aria-labelledby="chart-title"
-            className="pointer-events-auto mx-auto w-full max-w-5xl border border-white/15 bg-[#050810] p-4 shadow-[0_24px_80px_rgba(0,0,0,0.85)] lg:p-5"
+            className="obs-chart-surface pointer-events-auto mx-auto w-full max-w-5xl p-4 shadow-2xl lg:p-5"
           >
             {/* Stage header */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3.5">
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={() => onViewChange('observatory')}
-                  className="inline-flex items-center gap-1.5 border border-white/20 bg-black px-2.5 py-1.5 font-mono text-[10px] font-medium tracking-[0.12em] text-ink uppercase transition-colors hover:border-accent hover:text-accent"
+                  className="obs-btn-ghost inline-flex items-center gap-1.5 py-1.5 text-xs"
                 >
-                  <ArrowLeft size={12} aria-hidden="true" />
-                  3D Observatory
+                  <ArrowLeft size={13} aria-hidden="true" />
+                  3D view
                 </button>
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 id="chart-title" className="font-display text-lg font-bold text-ink">
+                    <h2 id="chart-title" className="text-lg font-semibold text-ink">
                       {dataset.title}
                     </h2>
                     {asteroidsAutoSwitched && <Badge tone="solar">Yearly count mode</Badge>}
@@ -770,7 +766,7 @@ function ExplorerWorkspace({
                       <Badge key={notice}>{notice}</Badge>
                     ))}
                   </div>
-                  <p className="font-mono text-[10px] tracking-wider text-muted uppercase">
+                  <p className="caption-label mt-0.5">
                     {datasetEyebrow(dataset)}
                   </p>
                 </div>
@@ -780,14 +776,14 @@ function ExplorerWorkspace({
                 <div
                   role="group"
                   aria-label="Chart mode"
-                  className="inline-flex items-center border border-white/15 bg-black p-0.5"
+                  className="inline-flex items-center gap-0.5 rounded-xl border border-line bg-canvas/70 p-0.5"
                 >
                   <button
                     type="button"
                     aria-pressed={mode === 'explore'}
                     onClick={() => onModeChange('explore')}
-                    className={`px-3 py-1.5 font-mono text-[10px] font-medium tracking-wider uppercase transition-colors ${
-                      mode === 'explore' ? 'bg-white/15 text-ink' : 'text-muted hover:text-ink'
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                      mode === 'explore' ? 'bg-raised font-semibold text-ink' : 'text-muted hover:text-ink'
                     }`}
                   >
                     Explore
@@ -796,29 +792,29 @@ function ExplorerWorkspace({
                     type="button"
                     aria-pressed={mode === 'draw'}
                     onClick={() => onModeChange('draw')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[10px] font-bold tracking-wider uppercase transition-all ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
                       mode === 'draw'
-                        ? 'cta-draw-pill rounded-full'
+                        ? 'bg-accent text-[#081221]'
                         : 'text-accent hover:bg-accent/15'
                     }`}
                   >
-                    <PencilLine size={12} aria-hidden="true" />
-                    ✦ Draw It First
+                    <PencilLine size={13} aria-hidden="true" />
+                    Draw it first
                   </button>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => onOpenDrawer('brief')}
-                  className="border border-white/20 bg-black px-2.5 py-1.5 font-mono text-[10px] font-medium tracking-[0.12em] text-ink uppercase transition-colors hover:border-accent hover:text-accent"
+                  className="obs-btn-ghost py-1.5 text-xs"
                 >
-                  Intel Dossier
+                  Open dossier
                 </button>
               </div>
             </div>
 
             {/* Contextual Controls + Tier Caption */}
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
               <DatasetControls
                 datasetId={datasetId}
                 city={city}
@@ -844,20 +840,20 @@ function ExplorerWorkspace({
             {(statusNotices.length > 0 || birthYearNotice) && (
               <div className="mt-2 flex flex-wrap gap-3" aria-live="polite">
                 {statusNotices.map((notice) => (
-                  <p key={notice.text} role="status" className={`font-mono text-[10px] ${notice.tone === 'error' ? 'text-coral' : 'text-muted'}`}>
+                  <p key={notice.text} role="status" className={`text-xs ${notice.tone === 'error' ? 'text-coral' : 'text-muted'}`}>
                     {notice.text}
                   </p>
                 ))}
                 {birthYearNotice && (
-                  <p id="birth-year-note" role="status" className={`font-mono text-[10px] ${birthYearNotice.tone === 'error' ? 'text-coral' : 'text-muted'}`}>
+                  <p id="birth-year-note" role="status" className={`text-xs ${birthYearNotice.tone === 'error' ? 'text-coral' : 'text-muted'}`}>
                     {birthYearNotice.text}
                   </p>
                 )}
               </div>
             )}
 
-            {/* Main interactive SVG chart stage */}
-            <div className="mt-3 h-[clamp(340px,56vh,500px)] border border-white/10 bg-black p-1">
+            {/* Main interactive SVG chart stage (zero blur, zero 3D transform) */}
+            <div className="mt-3 h-[clamp(340px,56vh,500px)] rounded-xl border border-line bg-canvas/70 p-1.5">
               <ChartCanvas
                 dataset={dataset}
                 birthYear={birthYear.year}
@@ -868,12 +864,12 @@ function ExplorerWorkspace({
 
             {/* Draw It First controls */}
             {isDrawActive && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-accent/30 bg-black/80 px-3 py-2">
-                <p className="font-mono text-[11px] text-muted">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/30 bg-accent/10 px-3.5 py-2.5">
+                <p className="text-xs text-ink/90">
                   {sketch.revealed
-                    ? 'REALITY REVEALED — hover anywhere to compare year by year.'
+                    ? 'Reality revealed — hover anywhere to compare year by year.'
                     : sketch.rawPoints.length === 0
-                      ? `SKETCH ${dataset.revealCutoff + 1}–${dataset.endYear} inside the hatched prediction zone.`
+                      ? `Sketch ${dataset.revealCutoff + 1}–${dataset.endYear} inside the hatched prediction zone.`
                       : sketch.rawPoints.length === 1
                         ? 'Keep dragging across the hidden years to enable reveal.'
                         : 'Ready — reveal reality to score your data intuition.'}
@@ -883,7 +879,7 @@ function ExplorerWorkspace({
                     type="button"
                     onClick={sketch.clearSketch}
                     disabled={sketch.rawPoints.length === 0 && !sketch.revealed}
-                    className="inline-flex items-center gap-1.5 border border-white/20 bg-black px-3 py-1.5 font-mono text-[10px] font-medium tracking-wider text-ink uppercase transition-colors hover:border-white/45 disabled:cursor-not-allowed disabled:opacity-45"
+                    className="obs-btn-ghost inline-flex items-center gap-1.5 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <RotateCcw size={12} aria-hidden="true" />
                     Clear
@@ -896,10 +892,10 @@ function ExplorerWorkspace({
                         sketch.reveal();
                       }}
                       disabled={!sketch.canReveal}
-                      className="cta-draw-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-mono text-[10px] font-bold tracking-wider uppercase disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:transform-none"
+                      className="obs-btn-primary inline-flex items-center gap-1.5 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-40 disabled:transform-none"
                     >
-                      <Eye size={12} aria-hidden="true" />
-                      Reveal Reality
+                      <Eye size={13} aria-hidden="true" />
+                      Reveal reality
                     </button>
                   )}
                 </div>
@@ -1227,27 +1223,9 @@ export function App() {
   return (
     <div
       data-theme-mode={datasetId}
-      className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#050914] text-ink"
+      className="obs-sky-backdrop relative flex min-h-screen flex-col overflow-x-hidden text-ink"
     >
-      {/* GetLayers 3-Layer Depth: Base telemetry dot grid + volumetric nebula blooms behind WebGL */}
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none" aria-hidden="true">
-        <div className="obs-dot-grid absolute inset-0 opacity-35" />
-        <div className="obs-nebula-a absolute -top-44 -left-32 h-[640px] w-[640px] rounded-full transition-colors duration-700" />
-        <div className="obs-nebula-b absolute right-[-12%] bottom-[-18%] h-[680px] w-[680px] rounded-full transition-colors duration-700" />
-      </div>
-
-      {/* Subtle Outer Live Orbital Feed Frame (hidden on <768px) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-[10px] z-30 hidden border border-white/[0.06] md:block"
-      >
-        <span className="absolute -top-px -left-px h-3 w-3 border-t border-l border-[#ff3b30]/55" />
-        <span className="absolute -top-px -right-px h-3 w-3 border-t border-r border-[#ff3b30]/55" />
-        <span className="absolute -bottom-px -left-px h-3 w-3 border-b border-l border-[#ff3b30]/55" />
-        <span className="absolute -right-px -bottom-px h-3 w-3 border-r border-b border-[#ff3b30]/55" />
-      </div>
-
-      {/* Persistent full-viewport lazy 3D WebGL scene (single context for launch + Earth) */}
+      {/* Persistent full-viewport lazy 3D WebGL scene (OrbitWatch shader + Surface-to-Space launch) */}
       <Suspense fallback={<div className="fixed inset-0 z-0 bg-transparent" aria-hidden="true" />}>
         <SpaceScene3D
           mode={datasetId}
@@ -1271,61 +1249,66 @@ export function App() {
         onSkip={finishIntro}
       />
 
-      {/* Top Frameless Avionics Hairline Bar */}
-      <ControlStrip
-        datasetId={datasetId}
-        onDatasetId={handleDatasetChange}
-        cityName={dataset?.place?.name ?? DEFAULT_CITY.name}
-        tier={tier}
-        onTier={setTier}
-        csv={stripCsv}
-        onUploadClick={() => setCsvOpen(true)}
-        studioActive={view === 'studio'}
-        onReplayLaunch={handleReplayLaunch}
-        soundOn={soundOn}
-        onToggleSound={handleToggleSound}
-      />
+      {/* Smoothly reveal main HUD after launch enters orbit */}
+      <div
+        className={`flex min-h-screen flex-1 flex-col transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          introActive ? 'pointer-events-none translate-y-2 opacity-0' : 'translate-y-0 opacity-100'
+        }`}
+      >
+        <ControlStrip
+          datasetId={datasetId}
+          onDatasetId={handleDatasetChange}
+          cityName={dataset?.place?.name ?? DEFAULT_CITY.name}
+          tier={tier}
+          onTier={setTier}
+          csv={stripCsv}
+          onUploadClick={() => setCsvOpen(true)}
+          studioActive={view === 'studio'}
+          onReplayLaunch={handleReplayLaunch}
+          soundOn={soundOn}
+          onToggleSound={handleToggleSound}
+        />
 
-      {/* 3-State HUD Overlay (pointer-events-none wrapper lets users drag the 3D globe in open space) */}
-      <main className="pointer-events-none relative z-10 flex flex-1 flex-col">
-        {dataset ? (
-          <ExplorerWorkspace
-            dataset={dataset}
-            datasetId={datasetId}
-            view={view}
-            onViewChange={setView}
-            drawerOpen={drawerOpen}
-            drawerTab={drawerTab}
-            onOpenDrawer={openDrawer}
-            onDrawerTab={setDrawerTab}
-            onCloseDrawer={() => setDrawerOpen(false)}
-            city={city}
-            onCity={setCity}
-            cityLoad={cityLoad}
-            earthSeries={earthSeries}
-            onEarthSeries={setEarthSeries}
-            overlay={overlay}
-            onOverlay={setOverlay}
-            csv={stripCsv}
-            onCsvHeader={setCsvHeader}
-            birthYear={shownBirthYear}
-            onBirthYear={(raw) => setBirthYear(parseBirthYear(raw))}
-            birthYearDisabled={birthYearDisabled}
-            birthYearNoteText={birthYearDisabled ? NO_BIRTH_YEAR_NOTE : null}
-            tier={tier}
-            mode={mode}
-            statusNotices={statusNotices}
-            jargon={jargonPanel}
-            coach={coach}
-            onModeChange={handleModeChange}
-            onOpenDrawStudio={openDrawStudio}
-            onCityDeltaChange={setCityDelta}
-            soundOn={soundOn}
-          />
-        ) : (
-          <PendingView failed={asteroidsFailed} onRetry={loadAsteroids} />
-        )}
-      </main>
+        <main className="pointer-events-none relative z-10 flex flex-1 flex-col">
+          {dataset ? (
+            <ExplorerWorkspace
+              dataset={dataset}
+              datasetId={datasetId}
+              view={view}
+              onViewChange={setView}
+              drawerOpen={drawerOpen}
+              drawerTab={drawerTab}
+              onOpenDrawer={openDrawer}
+              onDrawerTab={setDrawerTab}
+              onCloseDrawer={() => setDrawerOpen(false)}
+              city={city}
+              onCity={setCity}
+              cityLoad={cityLoad}
+              earthSeries={earthSeries}
+              onEarthSeries={setEarthSeries}
+              overlay={overlay}
+              onOverlay={setOverlay}
+              csv={stripCsv}
+              onCsvHeader={setCsvHeader}
+              birthYear={shownBirthYear}
+              onBirthYear={(raw) => setBirthYear(parseBirthYear(raw))}
+              birthYearDisabled={birthYearDisabled}
+              birthYearNoteText={birthYearDisabled ? NO_BIRTH_YEAR_NOTE : null}
+              tier={tier}
+              mode={mode}
+              statusNotices={statusNotices}
+              jargon={jargonPanel}
+              coach={coach}
+              onModeChange={handleModeChange}
+              onOpenDrawStudio={openDrawStudio}
+              onCityDeltaChange={setCityDelta}
+              soundOn={soundOn}
+            />
+          ) : (
+            <PendingView failed={asteroidsFailed} onRetry={loadAsteroids} />
+          )}
+        </main>
+      </div>
 
       <CsvUploader
         open={csvOpen}

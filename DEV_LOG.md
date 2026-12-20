@@ -651,3 +651,8 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - Added `cleanEnv` quote/whitespace stripping, non-secret `X-Explain-Reason` response header (`ai`, `no-key`, `upstream-error`, `grounding-fallback`, `exception`), and concise `console.error('[explain]', ...)` upstream error logging in `server/explainCore.ts`; raised `UPSTREAM_TIMEOUT_MS` to `16_000` and `CLIENT_TIMEOUT_MS` in `src/api/explainClient.ts` to `20_000`.
 - Refactored `useCityDataset` in `src/hooks/useDataset.ts` to key fetching strictly on `[city.key, city.latitude, city.longitude]` with `cityRef` and a separate metadata-sync effect so reverse-geocoding updates never abort/refetch Open-Meteo requests.
 - Raised `CITY_REQUEST_TIMEOUT_MS` in `src/datasets/cityClimate.ts` from `15_000` to `30_000`.
+
+## Phase 17 — Fix Observatory Callout, Dossier, and Focus UX
+- Prevented projected city labels from overlapping the navigation, dataset/brief cards, chart dock, and scene controls using a tested viewport-aware placement helper.
+- Removed blur from the dossier backdrop to keep charts crisp; added initial dialog focus, Tab trapping, Escape close, and focus restoration.
+- Checks: `npm run typecheck` ok, `npm test -- --reporter=dot` 143/143 passed, `npm run build` ok (existing 500 kB chunk warning).

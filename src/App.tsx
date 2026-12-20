@@ -578,6 +578,7 @@ function ExplorerWorkspace({
           <div className="flex flex-col justify-between gap-4 px-3 pt-4 sm:flex-row sm:items-start lg:px-5 lg:pt-5">
             {/* Upper-Left Floating Dataset Card */}
             <div
+              data-hud-obstacle
               className={`obs-panel hud-enter pointer-events-auto w-full max-w-xs space-y-3 p-4 ${
                 hudRevealed ? 'translate-y-0 opacity-100' : 'translate-y-2.5 opacity-0'
               }`}
@@ -649,6 +650,7 @@ function ExplorerWorkspace({
             {/* Upper-Right Clean AI Brief Card */}
             <aside
               aria-label="AI brief summary"
+              data-hud-obstacle
               className={`obs-panel hud-enter pointer-events-auto w-full p-4 sm:w-[320px] ${
                 hudRevealed ? 'translate-y-0 opacity-100' : 'translate-y-2.5 opacity-0'
               }`}
@@ -710,6 +712,7 @@ function ExplorerWorkspace({
 
           {/* Bottom Full-Width Solid Chart Dock (ZERO backdrop-filter over SVG chart) */}
           <div
+            data-hud-obstacle
             className={`obs-chart-surface hud-enter pointer-events-auto mx-3 mt-auto mb-3 overflow-visible px-4 py-3.5 lg:mx-5 lg:mb-4 lg:px-5 ${
               hudRevealed ? 'translate-y-0 opacity-100' : 'translate-y-3.5 opacity-0'
             }`}

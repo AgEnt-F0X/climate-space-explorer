@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import * as THREE from 'three';
+import { findCalloutPlacement } from '../utils/calloutPlacement';
 
 export interface SpaceScene3DProps {
   mode: 'city' | 'earth-sun' | 'asteroids' | 'csv';
@@ -342,6 +343,8 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
   propsRef.current = props;
 
   const leaderRef = useRef<HTMLDivElement>(null);
+  const leaderLineRef = useRef<SVGSVGElement>(null);
+  const leaderCardRef = useRef<HTMLDivElement>(null);
   const leaderNameRef = useRef<HTMLSpanElement>(null);
   const leaderMetaRef = useRef<HTMLSpanElement>(null);
   const cursorHudRef = useRef<HTMLDivElement>(null);
@@ -1031,7 +1034,9 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
     const updateProjectedCallout = (hide: boolean, opacityMult = 1) => {
       const el = leaderRef.current;
-      if (!el) return;
+      const line = leaderLineRef.current;
+      const card = leaderCardRef.current;
+      if (!el || !line || !card) return;
       const w = window.innerWidth;
       const h = window.innerHeight;
       if (hide || opacityMult <= 0.01 || w < 768 || propsRef.current.mode !== 'city') {
@@ -1056,6 +1061,48 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       if (sx < 28 || sx > w - 180 || sy < 76 || sy > h - 182) {
         el.style.opacity = '0';
         return;
+      }
+
+      const cardWidth = card.offsetWidth;
+      const cardHeight = card.offsetHeight;
+      const obstacles = Array.from(document.querySelectorAll<HTMLElement>('[data-hud-obstacle]'))
+        .map((obstacle) => obstacle.getBoundingClientRect())
+        .filter((rect) => rect.width > 0 && rect.height > 0);
+      const placement = findCalloutPlacement({
+        anchorX: sx,
+        anchorY: sy,
+        width: cardWidth,
+        height: cardHeight,
+        viewportWidth: w,
+        viewportHeight: h,
+        obstacles: obstacles.map(({ left, right, top, bottom }) => ({ left, right, top, bottom })),
+      });
+      if (!placement) {
+        el.style.opacity = '0';
+        return;
+      }
+
+      const leftSide = placement.side === 'left';
+      const below = placement.vertical === 'below';
+      card.style.left = `${placement.left - sx}px`;
+      card.style.top = `${placement.top - sy}px`;
+      line.style.left = leftSide ? '-52px' : '0px';
+      line.style.transform = leftSide ? 'scaleX(-1)' : '';
+      line.style.transformOrigin = 'center';
+      if (below) {
+        const lineEnd = placement.top - sy + cardHeight / 2;
+        line.setAttribute('viewBox', `0 0 52 ${lineEnd}`);
+        line.setAttribute('height', String(lineEnd));
+        line.style.top = '0px';
+        line.querySelector('polyline')?.setAttribute(
+          'points',
+          `0,0 16,${lineEnd * 0.72} 52,${lineEnd}`,
+        );
+      } else {
+        line.setAttribute('viewBox', '0 0 52 24');
+        line.setAttribute('height', '24');
+        line.style.top = '-24px';
+        line.querySelector('polyline')?.setAttribute('points', '0,24 16,4 52,4');
       }
 
       const alpha = Math.min(1, (facing - 0.08) * 3.5) * opacityMult;
@@ -1424,10 +1471,10 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       >
         <div className="relative">
           <span className="absolute -top-1 -left-1 h-2 w-2 rounded-full border border-white/60 bg-surface" />
-          <svg width="52" height="24" viewBox="0 0 52 24" className="absolute -top-6 left-0 overflow-visible">
+          <svg ref={leaderLineRef} width="52" height="24" viewBox="0 0 52 24" className="absolute overflow-visible">
             <polyline points="0,24 16,4 52,4" fill="none" stroke="rgba(255,255,255,0.32)" strokeWidth="1" />
           </svg>
-          <div className="obs-panel absolute -top-10 left-[52px] rounded-[10px] !border-white/14 !bg-[#111318]/92 px-2.5 py-1 whitespace-nowrap">
+          <div ref={leaderCardRef} className="obs-panel absolute rounded-[10px] !border-white/14 !bg-[#111318]/92 px-2.5 py-1 whitespace-nowrap">
             <span ref={leaderNameRef} className="block text-xs font-semibold text-ink">
               {(props.cityName ?? 'Mumbai').split(',')[0]}
             </span>
@@ -1442,6 +1489,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       {/* Live hover cursor coordinate readout */}
       <div
         ref={cursorHudRef}
+        data-hud-obstacle
         aria-hidden="true"
         className="obs-panel pointer-events-none fixed bottom-[184px] left-5 z-20 hidden rounded-[10px] px-3 py-1.5 font-mono text-xs text-muted transition-opacity duration-150 lg:block"
         style={{ opacity: 0 }}
@@ -1452,6 +1500,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       {/* Floating Zoom Micro-Controls (Observatory mode only, staggered reveal with HUD) */}
       {!props.horizonMode && (
         <div
+          data-hud-obstacle
           className={`fixed right-4 bottom-[180px] z-20 hidden flex-col items-end gap-1.5 sm:flex lg:right-5 lg:bottom-[184px] ${
             (props.hudVisible ?? true)
               ? 'pointer-events-auto translate-y-0 opacity-100 transition-[opacity,transform] duration-500 delay-[190ms] ease-[cubic-bezier(0.22,1,0.36,1)]'

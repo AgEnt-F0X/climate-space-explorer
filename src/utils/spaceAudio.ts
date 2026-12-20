@@ -46,15 +46,15 @@ export function playTelemetryTick(): void {
   }
 }
 
-/** Soft filtered sub-bass rumble + rising orbital shimmer for the rocket launch sequence. */
+/** 6.0s Land-to-Space launch profile: ignition rumble + sub-bass swell + stage-sep chime at ~3.45s. */
 export function playLaunchAudio(): void {
   try {
     const ctx = getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const duration = 2.4;
+    const duration = 6.0;
 
-    // Filtered noise rumble
+    // 1. Deep bandpass-filtered rocket noise (softens above 60 km)
     const bufferSize = Math.floor(ctx.sampleRate * duration);
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -66,14 +66,17 @@ export function playLaunchAudio(): void {
     noise.buffer = buffer;
 
     const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(140, now);
-    filter.frequency.exponentialRampToValueAtTime(420, now + 1.1);
-    filter.frequency.exponentialRampToValueAtTime(90, now + duration);
+    filter.type = 'bandpass';
+    filter.Q.setValueAtTime(0.85, now);
+    filter.frequency.setValueAtTime(110, now);
+    filter.frequency.exponentialRampToValueAtTime(280, now + 1.4);
+    filter.frequency.exponentialRampToValueAtTime(85, now + 3.4);
 
     const rumbleGain = ctx.createGain();
-    rumbleGain.gain.setValueAtTime(0.001, now);
-    rumbleGain.gain.linearRampToValueAtTime(0.055, now + 0.35);
+    rumbleGain.gain.setValueAtTime(0.0001, now);
+    rumbleGain.gain.linearRampToValueAtTime(0.055, now + 0.45);
+    rumbleGain.gain.setValueAtTime(0.05, now + 1.8);
+    rumbleGain.gain.exponentialRampToValueAtTime(0.004, now + 3.4);
     rumbleGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     noise.connect(filter);
@@ -82,20 +85,39 @@ export function playLaunchAudio(): void {
     noise.start(now);
     noise.stop(now + duration);
 
-    // Subtle rising shimmer oscillator
-    const osc = ctx.createOscillator();
-    const oscGain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(180, now + 0.9);
-    osc.frequency.exponentialRampToValueAtTime(640, now + 2.1);
-    oscGain.gain.setValueAtTime(0.0001, now);
-    oscGain.gain.linearRampToValueAtTime(0.018, now + 1.25);
-    oscGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.25);
+    // 2. Gentle 52 Hz sub-bass swell during ignition & atmospheric climb (0.4s -> 3.0s)
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(52, now + 0.35);
+    sub.frequency.linearRampToValueAtTime(58, now + 2.0);
+    sub.frequency.exponentialRampToValueAtTime(38, now + 3.6);
+    subGain.gain.setValueAtTime(0.0001, now);
+    subGain.gain.linearRampToValueAtTime(0.045, now + 0.6);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + 3.7);
+    sub.connect(subGain);
+    subGain.connect(ctx.destination);
+    sub.start(now + 0.35);
+    sub.stop(now + 3.8);
 
-    osc.connect(oscGain);
-    oscGain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 2.3);
+    // 3. Crisp two-tone orbital chime synced right to Stage Separation (~3.45s)
+    const chimeNotes = [
+      { freq: 660, start: 3.45, dur: 0.28 },
+      { freq: 990, start: 3.68, dur: 0.45 },
+    ];
+    for (const note of chimeNotes) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(note.freq, now + note.start);
+      g.gain.setValueAtTime(0.0001, now + note.start);
+      g.gain.linearRampToValueAtTime(0.035, now + note.start + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.dur);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now + note.start);
+      osc.stop(now + note.start + note.dur + 0.02);
+    }
   } catch {
     // Silent fallback
   }

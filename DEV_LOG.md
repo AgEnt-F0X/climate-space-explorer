@@ -561,3 +561,20 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - `node ./node_modules/typescript/bin/tsc --noEmit` → clean.
 - `npx vitest run --reporter=dot` → **140 passed / 140** (11 files, 7.00 s).
 - `npm run build` → OK (`index` `405.89 kB` / `132.13 kB` gzip, lazy `SpaceScene3D` `579.20 kB` / `147.56 kB` gzip).
+
+---
+
+## Phase 11.3 — 6.2s Land-to-Space Rocket Launch Sequence (`main`)
+
+**Commit:** `feat(3d): build 6.2s land-to-space rocket launch with daytime sky, clouds, and stage separation`
+
+### Built
+- **Land-to-Space launch assets (`src/components/SpaceScene3D.tsx`):** Extended `INTRO_DURATION_MS` to `6200` ms inside the single WebGL context. Added inverted atmospheric `skyDome` (`SKY_VS`/`SKY_FS`, `BackSide`, `depthWrite: false`), `createSoftPuffTexture()`, `buildLaunchpadGroup(puffTex)` (58×58 sunlit coastal terrain, concrete apron, flame trench, truss tower, 2 retractable `#d93829` swing arms, 24 steam/smoke sprites), and `buildAscentClouds(puffTex)` (24 cumulus sprites kept clear of the ascent corridor). Upgraded rocket with `#d93829` Stage 1 band, white-hot inner plume cones, and interstage separation flash sprite.
+- **4-Act choreography & cleanup (`src/components/SpaceScene3D.tsx`):** `0–0.24` sunlit pad liftoff → `0.24–0.50` daytime blue sky & 3D cloud deck → `0.50–0.74` rising Earth horizon + stage separation at `0.56` → `0.74–1.00` orbital pullback into the live Observatory view. All launch assets are hidden (`visible = false`) via `finishIntroRef` / post-launch guard and disposed on unmount (StrictMode safe). Preserved Phase 11.2 `EARTH_FS` (`uCloudIsAlpha`), `HALO_FS`, 4K/2K textures, drag-to-orbit + inertia, zoom, Sentinel satellite, Earth × Sun, Asteroids, and click-to-sample raycasting untouched.
+- **Telemetry HUD & audio (`src/components/OrbitalIntro.tsx`, `src/utils/spaceAudio.ts`):** Pure DOM-ref updates (zero React `setState` in `rAF`) for piecewise altitude (`0 → 420 km`), velocity (`0.0 → 7.8 km/s`), 6 phase labels, progress strip, smooth fade (`0.84 → 0.98`), `Skip launch`, and `Escape`. Extended `playLaunchAudio()` to `6.0s` (bandpass rumble softening above 60 km, 52 Hz sub-bass swell, two-tone orbital chime at `3.45s`).
+
+### Verified
+- `node ./node_modules/typescript/bin/tsc --noEmit` → clean.
+- `npx vitest run --reporter=dot` → **140 passed / 140** (11 files, 4.48 s).
+- `npm run build` → OK (`index` `407.09 kB` / `132.53 kB` gzip, CSS `42.89 kB` / `8.37 kB` gzip; lazy `SpaceScene3D` `587.33 kB` / `149.96 kB` gzip, `asteroids-cad` `306.79 kB` / `96.37 kB` gzip, `csvImport` `25.38 kB` / `9.80 kB` gzip, `sample-messy` `1.88 kB` / `0.92 kB` gzip).
+- Zero frozen-file edits. No browser automation run.

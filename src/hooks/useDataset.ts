@@ -106,37 +106,42 @@ export function useCityDataset(city: CitySelection): { dataset: ScienceDataset; 
   const [live, setLive] = useState<LiveSeries | null>(null);
   const [load, setLoad] = useState<CityLoadState>({ status: 'idle', name: city.name });
   const memoryRef = useRef(new Map<string, { points: DataPoint[]; fromCache: boolean }>());
+  const cityRef = useRef(city);
+  cityRef.current = city;
 
   useEffect(() => {
+    const active = cityRef.current;
     if (city.key === MUMBAI_CITY_KEY) {
-      setLoad({ status: 'idle', name: city.name });
+      setLoad({ status: 'idle', name: active.name });
       return;
     }
 
     const known = memoryRef.current.get(city.key);
     if (known) {
-      setLive({ key: city.key, place: city, fromCache: true, points: known.points });
-      setLoad({ status: 'ready', name: city.name, fromCache: true });
+      setLive({ key: city.key, place: active, fromCache: true, points: known.points });
+      setLoad({ status: 'ready', name: active.name, fromCache: true });
       return;
     }
 
     let superseded = false;
     const controller = new AbortController();
-    setLoad({ status: 'loading', name: city.name });
+    setLoad({ status: 'loading', name: active.name });
 
     fetchCityAnnualSeries(city.key, city.latitude, city.longitude, controller.signal).then(
       ({ points, fromCache }) => {
         if (superseded) return;
+        const latest = cityRef.current;
         memoryRef.current.set(city.key, { points, fromCache });
-        setLive({ key: city.key, place: city, points, fromCache });
-        setLoad({ status: 'ready', name: city.name, fromCache });
+        setLive({ key: city.key, place: latest, points, fromCache });
+        setLoad({ status: 'ready', name: latest.name, fromCache });
       },
       (error: unknown) => {
         if (superseded || isAbortError(error)) return;
+        const latest = cityRef.current;
         const reason = describeCityError(error);
         setLoad({
           status: 'error',
-          name: city.name,
+          name: latest.name,
           message: reason ?? 'Something went wrong loading this city.',
         });
       },
@@ -146,7 +151,13 @@ export function useCityDataset(city: CitySelection): { dataset: ScienceDataset; 
       superseded = true;
       controller.abort();
     };
-  }, [city]);
+  }, [city.key, city.latitude, city.longitude]);
+
+  useEffect(() => {
+    const latest = cityRef.current;
+    setLive((prev) => (prev && prev.key === city.key ? { ...prev, place: latest } : prev));
+    setLoad((prev) => (prev.name !== city.name ? { ...prev, name: city.name } : prev));
+  }, [city.key, city.name, city.admin1, city.country]);
 
   const dataset = useMemo(() => cityDatasetFor(city, live, load), [city, live, load]);
   return { dataset, load };

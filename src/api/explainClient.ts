@@ -1,6 +1,6 @@
 import type { ExplainRequest, ExplainResponse } from '../../shared/types';
 
-const CLIENT_TIMEOUT_MS = 15_000;
+const CLIENT_TIMEOUT_MS = 20_000;
 const MAX_CACHE_ENTRIES = 80;
 
 export interface ExplainClientResult {
@@ -41,7 +41,7 @@ export function clearExplainCache(): void {
 }
 
 /**
- * Calls `POST /api/explain` with a 15 s AbortController timeout and caches responses by payload hash.
+ * Calls `POST /api/explain` with a 20 s AbortController timeout and caches responses by payload hash.
  */
 export async function fetchExplanation(
   payload: ExplainRequest,

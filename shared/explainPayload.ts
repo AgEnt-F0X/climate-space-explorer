@@ -21,8 +21,8 @@ import {
   type Series,
   type SketchResult,
   type StatsSummary,
-} from './types';
-import { translateHeader, translateHeaders } from './jargonDictionary';
+} from './types.js';
+import { translateHeader, translateHeaders } from './jargonDictionary.js';
 
 export const MAX_QUESTION_CHARS = 200;
 export const MAX_BODY_BYTES = 65_536;

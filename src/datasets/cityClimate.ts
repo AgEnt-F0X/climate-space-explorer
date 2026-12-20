@@ -11,7 +11,7 @@ import { cityCacheKey as makeCacheKey } from './geocoding';
 export const ARCHIVE_ENDPOINT = 'https://archive-api.open-meteo.com/v1/archive';
 export const CITY_START_DATE = '1950-01-01';
 export const CITY_END_DATE = '2025-12-31';
-export const CITY_REQUEST_TIMEOUT_MS = 15_000;
+export const CITY_REQUEST_TIMEOUT_MS = 30_000;
 
 /** Three sequential ~25-year windows, used when the full 76-year request is rejected (HTTP 400/413). */
 export const CITY_CHUNKS: readonly (readonly [string, string])[] = [
@@ -149,7 +149,7 @@ function httpStatusOf(error: unknown): number | null {
  * Fetches (or restores from localStorage) the annual mean temperature series for one city.
  *
  * Race safety: an `externalSignal` abort (the user switched cities) is forwarded to `fetch` and
- * re-thrown as `AbortError` so the caller can ignore it; the 15 s timeout aborts the same request
+ * re-thrown as `AbortError` so the caller can ignore it; the 30 s timeout aborts the same request
  * but surfaces as `CityClimateError('timeout')` so the caller can fall back to the snapshot.
  */
 export async function fetchCityAnnualSeries(

@@ -645,3 +645,9 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - Fixed compact dock tooltip clipping (upward flip + `z-40` + `overflow-visible`), domain-aware Y-axis hover pill precision, compact axis margins (`left: 48`, `bottom: 26`, `h-[144px]`), and unified `RevealLayer.tsx` end-dot halo beacon.
 - Unified remaining panel inner cards to `bg-raised/85`, `CsvUploader.tsx` backdrop to `bg-black/65`, and replaced all `transition-all` with explicit GPU-safe transitions.
 - Checks: `tsc --noEmit` ok, `vitest` 140/140 passed (11 files, 3.70s), `build` ok (`SpaceScene3D-BjA2i3Hi.js` 571.63 kB / gzip 145.65 kB, `index-5POeJs_1.js` 411.71 kB / gzip 133.41 kB).
+
+## Phase 16 — Fix Vercel ESM Serverless Imports & City Climate Fetch Race
+- Added explicit `.js` extensions to relative runtime imports in `api/explain.ts`, `server/explainCore.ts`, and `shared/explainPayload.ts` so Vercel's Node ESM loader resolves them cleanly.
+- Added `cleanEnv` quote/whitespace stripping, non-secret `X-Explain-Reason` response header (`ai`, `no-key`, `upstream-error`, `grounding-fallback`, `exception`), and concise `console.error('[explain]', ...)` upstream error logging in `server/explainCore.ts`; raised `UPSTREAM_TIMEOUT_MS` to `16_000` and `CLIENT_TIMEOUT_MS` in `src/api/explainClient.ts` to `20_000`.
+- Refactored `useCityDataset` in `src/hooks/useDataset.ts` to key fetching strictly on `[city.key, city.latitude, city.longitude]` with `cityRef` and a separate metadata-sync effect so reverse-geocoding updates never abort/refetch Open-Meteo requests.
+- Raised `CITY_REQUEST_TIMEOUT_MS` in `src/datasets/cityClimate.ts` from `15_000` to `30_000`.

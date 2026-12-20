@@ -4,17 +4,17 @@
  * and `esbuild` bundle `api/explain.ts` cleanly without path aliases.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ExplainRequest, ExplainResponse, JargonLabel } from '../shared/types';
-import { translateHeaders } from '../shared/jargonDictionary';
+import type { ExplainRequest, ExplainResponse, JargonLabel } from '../shared/types.js';
+import { translateHeaders } from '../shared/jargonDictionary.js';
 import {
   MAX_BODY_BYTES,
   buildDeterministicFallback,
   collectAllowedNumbers,
   requestedJargonHeaders,
   sanitizeExplainRequest,
-} from '../shared/explainPayload';
+} from '../shared/explainPayload.js';
 
-const UPSTREAM_TIMEOUT_MS = 12_000;
+const UPSTREAM_TIMEOUT_MS = 16_000;
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const NATIVE_GEMINI_HOSTS = new Set(['generativelanguage.googleapis.com', 'aiplatform.googleapis.com']);
@@ -24,6 +24,10 @@ let reasoningEffortDisabled = false;
 
 export function resetReasoningEffortState(): void {
   reasoningEffortDisabled = false;
+}
+
+function cleanEnv(v?: string): string {
+  return (v ?? '').trim().replace(/^["']+|["']+$/g, '').trim();
 }
 
 export interface ExplainServerOptions {
@@ -272,7 +276,11 @@ async function callNativeGemini(
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      console.error('[explain]', 'upstream-error', res.status, errBody.slice(0, 160));
+      return null;
+    }
     return nativeGeminiText(await res.json().catch(() => null));
   } finally {
     clearTimeout(timer);
@@ -336,7 +344,11 @@ async function callOpenAiCompatible(
     res = await send(false);
   }
 
-  if (!res.ok) return null;
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    console.error('[explain]', 'upstream-error', res.status, errBody.slice(0, 160));
+    return null;
+  }
 
   const data: unknown = await res.json().catch(() => null);
   const content =
@@ -425,11 +437,12 @@ export function verifyAndGroundResponse(rawText: string | null, req: ExplainRequ
   return response;
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
+function sendJson(res: ServerResponse, status: number, body: unknown, reason?: string): void {
   const payload = JSON.stringify(body);
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
+  if (reason) res.setHeader('X-Explain-Reason', reason);
   res.end(payload);
 }
 
@@ -507,15 +520,15 @@ export async function handleExplainCore(
     return;
   }
 
-  const apiKey = (options.apiKey ?? process.env.LLM_API_KEY ?? '').trim();
+  const apiKey = cleanEnv(options.apiKey ?? process.env.LLM_API_KEY);
   if (!apiKey) {
-    sendJson(res, 200, buildDeterministicFallback(sanitized));
+    sendJson(res, 200, buildDeterministicFallback(sanitized), 'no-key');
     return;
   }
 
-  const baseUrl = (options.baseUrl ?? process.env.LLM_BASE_URL ?? DEFAULT_BASE_URL).trim() || DEFAULT_BASE_URL;
-  const model = (options.model ?? process.env.LLM_MODEL ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
-  const reasoningEffort = (options.reasoningEffort ?? process.env.LLM_REASONING_EFFORT ?? 'minimal').trim() || 'minimal';
+  const baseUrl = cleanEnv(options.baseUrl ?? process.env.LLM_BASE_URL ?? DEFAULT_BASE_URL) || DEFAULT_BASE_URL;
+  const model = cleanEnv(options.model ?? process.env.LLM_MODEL ?? DEFAULT_MODEL) || DEFAULT_MODEL;
+  const reasoningEffort = cleanEnv(options.reasoningEffort ?? process.env.LLM_REASONING_EFFORT ?? 'minimal') || 'minimal';
   const fetchImpl = options.fetchImpl ?? fetch;
 
   try {
@@ -526,8 +539,14 @@ export async function handleExplainCore(
       reasoningEffort,
       fetchImpl,
     });
-    sendJson(res, 200, verifyAndGroundResponse(llmText, sanitized));
-  } catch {
-    sendJson(res, 200, buildDeterministicFallback(sanitized));
+    if (llmText === null) {
+      sendJson(res, 200, buildDeterministicFallback(sanitized), 'upstream-error');
+      return;
+    }
+    const result = verifyAndGroundResponse(llmText, sanitized);
+    sendJson(res, 200, result, result.source === 'ai' ? 'ai' : 'grounding-fallback');
+  } catch (err) {
+    console.error('[explain]', 'exception', err instanceof Error ? err.message : String(err));
+    sendJson(res, 200, buildDeterministicFallback(sanitized), 'exception');
   }
 }

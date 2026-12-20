@@ -527,6 +527,13 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
     // Async real Earth + Cloud texture swaps with crisp trilinear mipmapping & max anisotropy
     const loader = new THREE.TextureLoader();
+    const use8kEarthMaps = window.innerWidth >= 1024 && renderer.capabilities.maxTextureSize >= 8192;
+    const earthDayMapPath = use8kEarthMaps
+      ? '/textures/8k_earth_daymap.jpg'
+      : '/textures/earth-day.jpg';
+    const earthCloudMapPath = use8kEarthMaps
+      ? '/textures/8k_earth_clouds.jpg'
+      : '/textures/earth-clouds.jpg';
     const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
     const configureTexture = (tex: THREE.Texture) => {
       tex.wrapS = THREE.RepeatWrapping;
@@ -538,48 +545,36 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       tex.needsUpdate = true;
     };
     let disposed = false;
-    loader.load(
-      '/textures/earth-day.jpg',
-      (tex) => {
-        if (disposed) { tex.dispose(); return; }
-        configureTexture(tex);
-        loadedRealTex = tex;
-        earthUniforms.uDay.value = tex;
-        if (prefersReduced) renderer.render(scene, camera);
-      },
-      undefined,
-      () => {},
-    );
-    loader.load(
-      '/textures/earth-clouds.jpg',
-      (tex) => {
-        if (disposed) { tex.dispose(); return; }
-        configureTexture(tex);
-        loadedCloudTex = tex;
-        earthUniforms.uClouds.value = tex;
-        earthUniforms.uCloudIsAlpha.value = 0;
-        earthUniforms.uHasClouds.value = 1;
-        if (prefersReduced) renderer.render(scene, camera);
-      },
-      undefined,
-      () => {
-        // Fallback to alpha-channel PNG if JPEG unavailable
-        loader.load(
-          '/textures/earth-clouds.png',
-          (tex) => {
-            if (disposed) { tex.dispose(); return; }
-            configureTexture(tex);
-            loadedCloudTex = tex;
-            earthUniforms.uClouds.value = tex;
-            earthUniforms.uCloudIsAlpha.value = 1;
-            earthUniforms.uHasClouds.value = 1;
-            if (prefersReduced) renderer.render(scene, camera);
-          },
-          undefined,
-          () => {},
-        );
-      },
-    );
+    const applyDayMap = (tex: THREE.Texture) => {
+      if (disposed) { tex.dispose(); return; }
+      configureTexture(tex);
+      loadedRealTex = tex;
+      earthUniforms.uDay.value = tex;
+      if (prefersReduced) renderer.render(scene, camera);
+    };
+    loader.load(earthDayMapPath, applyDayMap, undefined, () => {
+      if (use8kEarthMaps) loader.load('/textures/earth-day.jpg', applyDayMap);
+    });
+
+    const applyCloudMap = (tex: THREE.Texture, isAlpha: boolean) => {
+      if (disposed) { tex.dispose(); return; }
+      configureTexture(tex);
+      loadedCloudTex = tex;
+      earthUniforms.uClouds.value = tex;
+      earthUniforms.uCloudIsAlpha.value = isAlpha ? 1 : 0;
+      earthUniforms.uHasClouds.value = 1;
+      if (prefersReduced) renderer.render(scene, camera);
+    };
+    const loadAlphaCloudFallback = () => {
+      loader.load('/textures/earth-clouds.png', (tex) => applyCloudMap(tex, true));
+    };
+    loader.load(earthCloudMapPath, (tex) => applyCloudMap(tex, false), undefined, () => {
+      if (use8kEarthMaps) {
+        loader.load('/textures/earth-clouds.jpg', (tex) => applyCloudMap(tex, false), undefined, loadAlphaCloudFallback);
+      } else {
+        loadAlphaCloudFallback();
+      }
+    });
 
     // ─── Crisp 3D Aerospace Target Reticle ───
     const reticleGroup = new THREE.Group();

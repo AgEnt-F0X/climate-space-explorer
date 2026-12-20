@@ -665,3 +665,8 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 ## Phase 19 — Reposition Observatory Scene Controls
 - Hid floating zoom controls and cursor readout while the dossier or CSV dialog is open, and raised controls/readout 40px to clear the chart dock.
 - Checks: `npm run typecheck` ok, `npm test -- --reporter=dot` 143/143 passed, `npm run build` ok (existing 500 kB chunk warning).
+
+## Phase 20 — Use Solar System Scope 8K Earth Maps
+- Added the 8K Earth day and cloud maps for desktop WebGL devices that support 8192px textures, with lower-resolution fallbacks for smaller screens and load failures.
+- Added Solar System Scope source and CC BY 4.0 attribution alongside the texture assets.
+- Checks: `npm run typecheck` ok, `npm test -- --reporter=dot` 143/143 passed, `npm run build` ok (existing 500 kB chunk warning).

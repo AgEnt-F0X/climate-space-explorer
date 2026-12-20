@@ -291,7 +291,7 @@ function buildOrbitEllipse(
   color: number,
   opacity: number,
   dashed = false,
-): { obj: THREE.LineLoop; points: THREE.Vector3[] } {
+): THREE.LineLoop {
   const segments = 160;
   const pts: THREE.Vector3[] = [];
   for (let i = 0; i < segments; i++) {
@@ -306,7 +306,7 @@ function buildOrbitEllipse(
   if (dashed) loop.computeLineDistances();
   loop.rotation.x = tiltX;
   loop.rotation.z = tiltZ;
-  return { obj: loop, points: pts };
+  return loop;
 }
 
 function FallbackBackdrop({ mode, horizonMode }: { mode: SpaceScene3DProps['mode']; horizonMode: boolean }) {
@@ -486,6 +486,18 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     );
     camera.position.set(0, 0, DEFAULT_ZOOM);
 
+    const milkyWayGeo = new THREE.SphereGeometry(80, 64, 32);
+    const milkyWayMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.BackSide,
+      depthWrite: false,
+    });
+    const milkyWay = new THREE.Mesh(milkyWayGeo, milkyWayMat);
+    milkyWay.visible = false;
+    milkyWay.frustumCulled = false;
+    milkyWay.renderOrder = -1;
+    scene.add(milkyWay);
+
     // Bright lighting for ISS, satellite, and metallic geometry
     const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0b1322, 0.9);
     scene.add(hemiLight);
@@ -536,6 +548,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     const proceduralTex = createProceduralEarthTexture();
     let loadedRealTex: THREE.Texture | null = null;
     let loadedCloudTex: THREE.Texture | null = null;
+    let loadedMilkyWayTex: THREE.Texture | null = null;
 
     const sunDirVec = new THREE.Vector3(0.72, 0.36, 0.6).normalize();
     const earthUniforms = {
@@ -595,6 +608,23 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       tex.needsUpdate = true;
     };
     let disposed = false;
+    const milkyWayTexturePath = use8kEarthMaps
+      ? '/textures/8k_stars_milky_way.jpg'
+      : '/textures/2k_stars_milky_way.jpg';
+    const applyMilkyWay = (tex: THREE.Texture) => {
+      if (disposed) { tex.dispose(); return; }
+      tex.colorSpace = THREE.SRGBColorSpace;
+      configureTexture(tex);
+      loadedMilkyWayTex = tex;
+      milkyWayMat.map = tex;
+      milkyWayMat.needsUpdate = true;
+      milkyWay.visible = true;
+      if (prefersReduced) renderer.render(scene, camera);
+    };
+    loader.load(milkyWayTexturePath, applyMilkyWay, undefined, () => {
+      if (use8kEarthMaps) loader.load('/textures/2k_stars_milky_way.jpg', applyMilkyWay);
+    });
+
     const applyDayMap = (tex: THREE.Texture) => {
       if (disposed) { tex.dispose(); return; }
       configureTexture(tex);
@@ -688,18 +718,20 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     positionReticle(propsRef.current.lat ?? DEFAULT_LAT, propsRef.current.lon ?? DEFAULT_LON);
 
     const createdGeos: THREE.BufferGeometry[] = [
-      starGeo, earthGeo, haloGeo,
+      starGeo, milkyWayGeo, earthGeo, haloGeo,
       coreDotGeo, ringInnerGeo, ringOuterGeo, tickGeo, hoverRingGeo,
     ];
     const createdMats: THREE.Material[] = [
-      starMat, earthMat, haloMat,
+      starMat, milkyWayMat, earthMat, haloMat,
       coreDotMat, ringInnerMat, ringOuterMat, tickMat, hoverRingMat,
     ];
 
-    const ambientOrbit = buildOrbitEllipse(2.38, 1.92, -0.44, 0.34, 0x5be3a0, 0.45, false);
-    earthGroup.add(ambientOrbit.obj);
-    const ambientOrbitMat = ambientOrbit.obj.material as THREE.LineBasicMaterial;
-    createdGeos.push(ambientOrbit.obj.geometry);
+    const ambientOrbitRx = 2.38;
+    const ambientOrbitRz = 1.92;
+    const ambientOrbit = buildOrbitEllipse(ambientOrbitRx, ambientOrbitRz, -0.44, 0.34, 0x5be3a0, 0.45, false);
+    earthGroup.add(ambientOrbit);
+    const ambientOrbitMat = ambientOrbit.material as THREE.LineBasicMaterial;
+    createdGeos.push(ambientOrbit.geometry);
     createdMats.push(ambientOrbitMat);
 
     const nodeGeo = new THREE.SphereGeometry(0.026, 12, 12);
@@ -707,7 +739,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     const ambientNodeMat = new THREE.MeshBasicMaterial({ color: 0x5be3a0, transparent: true, opacity: 1 });
     createdMats.push(ambientNodeMat);
     const ambientNode = new THREE.Mesh(nodeGeo, ambientNodeMat);
-    ambientOrbit.obj.add(ambientNode);
+    ambientOrbit.add(ambientNode);
 
     // ─── Solar Plasma Centerpiece (earth-sun mode) ───
     const sunGroup = new THREE.Group();
@@ -766,9 +798,9 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     earthGroup.add(asteroidGroup);
 
     const lunarRing = buildOrbitEllipse(2.15, 2.15, 0.28, -0.1, 0x9eb3d1, 0.48, true);
-    asteroidGroup.add(lunarRing.obj);
-    createdGeos.push(lunarRing.obj.geometry);
-    const lunarRingMat = lunarRing.obj.material as THREE.LineDashedMaterial;
+    asteroidGroup.add(lunarRing);
+    createdGeos.push(lunarRing.geometry);
+    const lunarRingMat = lunarRing.material as THREE.LineDashedMaterial;
     createdMats.push(lunarRingMat);
 
     const asteroidSpecs = [
@@ -777,15 +809,15 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       { rx: 2.6, rz: 2.18, tiltX: 0.9, tiltZ: -0.42, color: 0xff7a7a, speed: 0.36, phase: 4.3 },
       { rx: 2.28, rz: 1.98, tiltX: -0.78, tiltZ: -0.35, color: 0x5cc8ff, speed: 0.31, phase: 1.4 },
     ];
-    const asteroidDots: { mesh: THREE.Mesh; points: THREE.Vector3[]; speed: number; phase: number }[] = [];
+    const asteroidDots: { mesh: THREE.Mesh; rx: number; rz: number; speed: number; phase: number }[] = [];
     const asteroidLineMats: THREE.LineBasicMaterial[] = [];
     const asteroidDotMats: THREE.MeshBasicMaterial[] = [];
 
     for (const spec of asteroidSpecs) {
       const orb = buildOrbitEllipse(spec.rx, spec.rz, spec.tiltX, spec.tiltZ, spec.color, 0.65, false);
-      asteroidGroup.add(orb.obj);
-      createdGeos.push(orb.obj.geometry);
-      const lineMat = orb.obj.material as THREE.LineBasicMaterial;
+      asteroidGroup.add(orb);
+      createdGeos.push(orb.geometry);
+      const lineMat = orb.material as THREE.LineBasicMaterial;
       asteroidLineMats.push(lineMat);
       createdMats.push(lineMat);
 
@@ -793,8 +825,8 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       asteroidDotMats.push(dotMat);
       createdMats.push(dotMat);
       const dot = new THREE.Mesh(nodeGeo, dotMat);
-      orb.obj.add(dot);
-      asteroidDots.push({ mesh: dot, points: orb.points, speed: spec.speed, phase: spec.phase });
+      orb.add(dot);
+      asteroidDots.push({ mesh: dot, rx: spec.rx, rz: spec.rz, speed: spec.speed, phase: spec.phase });
     }
 
     // ─── CSV Hologram Shell (csv mode) ───
@@ -1221,7 +1253,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         chromeFade = THREE.MathUtils.clamp((prog - 0.62) / 0.38, 0, 1);
 
         reticleGroup.visible = chromeFade > 0.01 && p.mode === 'city';
-        ambientOrbit.obj.visible = chromeFade > 0.01 && p.mode !== 'asteroids';
+        ambientOrbit.visible = chromeFade > 0.01 && p.mode !== 'asteroids';
         if (reticleGroup.visible) {
           const pInner = prefersReduced ? 1 : 0.92 + Math.sin(elapsed * 3.8) * 0.14;
           const pOuter = prefersReduced ? 1 : 0.88 + Math.sin(elapsed * 2.2) * 0.22;
@@ -1232,11 +1264,11 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
           ringOuterMat.opacity = (prefersReduced ? 0.7 : 0.35 + (1.12 - pOuter) * 0.9) * chromeFade;
           tickMat.opacity = 0.9 * chromeFade;
         }
-        if (ambientOrbit.obj.visible) {
+        if (ambientOrbit.visible) {
           ambientOrbitMat.opacity = 0.45 * chromeFade;
           ambientNodeMat.opacity = chromeFade;
-          const idx = Math.floor((((elapsed * 0.17 + 2.8) % (Math.PI * 2)) / (Math.PI * 2)) * ambientOrbit.points.length);
-          ambientNode.position.copy(ambientOrbit.points[Math.abs(idx) % ambientOrbit.points.length]);
+          const angle = elapsed * 0.17 + 2.8;
+          ambientNode.position.set(Math.cos(angle) * ambientOrbitRx, 0, Math.sin(angle) * ambientOrbitRz);
         }
 
         sunGroup.visible = false;
@@ -1280,7 +1312,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       }
 
       reticleGroup.visible = p.mode === 'city';
-      ambientOrbit.obj.visible = p.mode !== 'asteroids';
+      ambientOrbit.visible = p.mode !== 'asteroids';
 
       // B2: Smooth cross-fade for dataset-specific 3D layers
       const fadeRate = instant || prefersReduced ? 1 : Math.min(1, dt * 4.8);
@@ -1407,11 +1439,11 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         tickMat.opacity = 0.9;
       }
 
-      if (ambientOrbit.obj.visible) {
+      if (ambientOrbit.visible) {
         ambientOrbitMat.opacity = 0.45;
         ambientNodeMat.opacity = 1;
-        const idx = Math.floor((((elapsed * 0.17 + 2.8) % (Math.PI * 2)) / (Math.PI * 2)) * ambientOrbit.points.length);
-        ambientNode.position.copy(ambientOrbit.points[Math.abs(idx) % ambientOrbit.points.length]);
+        const angle = elapsed * 0.17 + 2.8;
+        ambientNode.position.set(Math.cos(angle) * ambientOrbitRx, 0, Math.sin(angle) * ambientOrbitRz);
       }
 
       if (asteroidGroup.visible) {
@@ -1419,8 +1451,8 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         for (const lm of asteroidLineMats) lm.opacity = 0.65 * asteroidFade;
         for (const dm of asteroidDotMats) dm.opacity = asteroidFade;
         for (const orb of asteroidDots) {
-          const idx = Math.floor((((elapsed * orb.speed + orb.phase) % (Math.PI * 2)) / (Math.PI * 2)) * orb.points.length);
-          orb.mesh.position.copy(orb.points[Math.abs(idx) % orb.points.length]);
+          const angle = elapsed * orb.speed + orb.phase;
+          orb.mesh.position.set(Math.cos(angle) * orb.rx, 0, Math.sin(angle) * orb.rz);
         }
         if (!instant && !prefersReduced) asteroidGroup.rotation.y += dt * 0.025;
       }
@@ -1432,6 +1464,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
       if (!instant && !prefersReduced) {
         stars.rotation.y += dt * 0.003;
+        if (milkyWay.visible) milkyWay.rotation.y += dt * 0.00012;
       }
 
       updateProjectedCallout(p.horizonMode);
@@ -1489,6 +1522,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       proceduralTex.dispose();
       loadedRealTex?.dispose();
       loadedCloudTex?.dispose();
+      loadedMilkyWayTex?.dispose();
       sunGlowTex.dispose();
       for (const geo of createdGeos) geo.dispose();
       for (const mat of createdMats) mat.dispose();

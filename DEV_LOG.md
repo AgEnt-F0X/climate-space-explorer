@@ -680,3 +680,8 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - Replaced visible “Template” badge copy with “Work in progress”.
 - Anchored the zoom controls above the chart dock with resize/scroll observation and HUD collision checks; verified a 12px gap remained during a dock resize.
 - Checks: `npm run typecheck` ok, `npm test -- --reporter=dot --testTimeout=20000` 143/143 passed, `npm run build` ok (existing 500 kB chunk warning).
+
+## Phase 23 - Smooth Orbits and Add Milky Way Backdrop
+- Replaced stepped orbital marker indexing with continuous ellipse positions for the satellite and asteroids.
+- Added Solar System Scope 8K Milky Way sky texture with 2K fallback and CC BY 4.0 attribution.
+- Checks: `npm.cmd run typecheck` ok, `npm.cmd run build` ok (existing 500 kB chunk warning), `npx.cmd vitest run --reporter=dot --testTimeout=30000 --hookTimeout=30000 --isolate=false --maxWorkers=1` 143/143 passed.

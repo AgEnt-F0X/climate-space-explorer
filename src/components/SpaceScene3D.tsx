@@ -241,8 +241,29 @@ function createGlowTexture(innerHex: string, midHex: string): THREE.CanvasTextur
     grad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 128, 128);
+
+    for (let i = 0; i < 12; i++) {
+      ctx.save();
+      ctx.translate(64, 64);
+      ctx.rotate((i * Math.PI * 2) / 12);
+      const length = i % 3 === 0 ? 60 : 38;
+      const halfWidth = i % 3 === 0 ? 1.5 : 0.8;
+      const ray = ctx.createLinearGradient(0, 0, 0, -length);
+      ray.addColorStop(0, 'rgba(255,255,245,0.36)');
+      ray.addColorStop(0.2, 'rgba(255,245,220,0.16)');
+      ray.addColorStop(1, 'rgba(255,225,180,0)');
+      ctx.fillStyle = ray;
+      ctx.beginPath();
+      ctx.moveTo(-halfWidth, 0);
+      ctx.quadraticCurveTo(-halfWidth, -length * 0.45, 0, -length);
+      ctx.quadraticCurveTo(halfWidth, -length * 0.45, halfWidth, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
   }
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
@@ -707,13 +728,13 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
     // ─── Solar disk (earth-sun mode) ───
     const sunGroup = new THREE.Group();
-    sunGroup.position.set(2.9, 1.38, -3.3);
+    sunGroup.position.set(3.2, 1.9, -3.6);
     sunGroup.visible = false;
     scene.add(sunGroup);
 
-    const sunGeo = new THREE.SphereGeometry(0.28, 40, 40);
+    const sunGeo = new THREE.SphereGeometry(0.18, 40, 40);
     const sunMat = new THREE.MeshBasicMaterial({
-      color: 0xfff1c6,
+      color: 0xffffff,
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -723,16 +744,16 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     createdGeos.push(sunGeo);
     createdMats.push(sunMat);
 
-    const sunGlowTex = createGlowTexture('rgba(255, 249, 218, 0.72)', 'rgba(255, 174, 64, 0.16)');
+    const sunGlowTex = createGlowTexture('rgba(255, 255, 245, 0.96)', 'rgba(255, 224, 172, 0.36)');
     const sunGlowMat = new THREE.SpriteMaterial({
       map: sunGlowTex,
       blending: THREE.AdditiveBlending,
       transparent: true,
       depthWrite: false,
-      opacity: 0.5,
+      opacity: 0.8,
     });
     const sunGlow = new THREE.Sprite(sunGlowMat);
-    sunGlow.scale.set(0.95, 0.95, 1);
+    sunGlow.scale.set(2.2, 2.2, 1);
     sunGroup.add(sunGlow);
     createdMats.push(sunGlowMat);
 
@@ -1282,9 +1303,9 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       haloUniforms.uColor.value.lerp(targetAtm, lerp);
 
       if (sunGroup.visible) {
-        sunMat.color.setHex(p.sunspotsActive ? 0xffedba : 0xfff6dc);
+        sunMat.color.setHex(0xffffff);
         sunMat.opacity = sunFade;
-        sunGlowMat.opacity = (p.sunspotsActive ? 0.56 : 0.46) * sunFade;
+        sunGlowMat.opacity = (p.sunspotsActive ? 0.92 : 0.8) * sunFade;
       }
 
       const targetY = p.horizonMode ? -2.35 : 0.22;

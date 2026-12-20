@@ -690,3 +690,7 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - Replaced the oversized animated plasma with a smaller warm-white solar disk and soft halo, moved it farther from Earth, and kept a subtle sunspot-state glow response.
 - Removed the solar-wind particles and their animation.
 - Checks: `npm.cmd run typecheck` ok, `npm.cmd run build` ok (existing 500 kB chunk warning), `npx.cmd vitest run --reporter=dot --testTimeout=30000 --hookTimeout=30000 --isolate=false --maxWorkers=1` 143/143 passed.
+
+## Phase 25 - Match Solar Flare Reference and Reposition
+- Added a bright white solar disk with a soft radial flare and subtle rays; moved it farther out, upward, and to Earth's right.
+- Checks: `npm.cmd run typecheck` ok, `npm.cmd run build` ok (existing 500 kB chunk warning), `npx.cmd vitest run --reporter=dot --testTimeout=30000 --hookTimeout=30000 --isolate=false --maxWorkers=1` 143/143 passed.

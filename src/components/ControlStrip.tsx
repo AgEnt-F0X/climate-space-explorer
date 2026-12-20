@@ -7,7 +7,7 @@ export type DatasetView = CuratedId | 'csv';
 
 const DATASET_NAV: readonly { value: CuratedId; label: string; short: string }[] = [
   { value: 'city', label: 'City Climate', short: 'City' },
-  { value: 'earth-sun', label: 'Earth × Sun', short: 'Earth×Sun' },
+  { value: 'earth-sun', label: 'Earth × Sun', short: 'Earth × Sun' },
   { value: 'asteroids', label: 'Asteroids', short: 'Asteroids' },
 ];
 
@@ -85,6 +85,15 @@ export function ControlStrip({
             </button>
             <button
               type="button"
+              onClick={onReplayLaunch}
+              title="Replay intro"
+              aria-label="Replay intro"
+              className="obs-btn-ghost p-1.5"
+            >
+              <RotateCw size={12} strokeWidth={1.5} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
               onClick={onUploadClick}
               aria-haspopup="dialog"
               className="obs-btn-ghost inline-flex shrink-0 items-center gap-1.5 px-3 py-1 text-xs"
@@ -95,7 +104,7 @@ export function ControlStrip({
           </div>
         </div>
 
-        <nav aria-label="Dataset" className="flex items-center gap-1 overflow-x-auto">
+        <nav aria-label="Dataset" className="flex w-full items-center gap-1 rounded-full border border-line bg-white/[0.04] p-0.5">
           {navItems.map((item) => {
             const active = item.value === datasetId;
             return (
@@ -105,7 +114,7 @@ export function ControlStrip({
                 aria-pressed={active}
                 title={item.title}
                 onClick={() => onDatasetId(item.value)}
-                className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`min-w-0 flex-1 whitespace-nowrap rounded-full px-2 py-1 text-center text-xs font-medium transition-colors ${
                   active ? 'bg-[#fafafa] text-[#090a0d]' : 'text-muted hover:text-white'
                 }`}
               >
@@ -113,16 +122,6 @@ export function ControlStrip({
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={onReplayLaunch}
-            title="Replay intro"
-            aria-label="Replay intro"
-            className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium text-muted hover:text-white"
-          >
-            <RotateCw size={11} strokeWidth={1.5} aria-hidden="true" />
-            Replay intro
-          </button>
         </nav>
 
         <Segmented

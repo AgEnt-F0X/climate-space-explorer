@@ -656,3 +656,8 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - Prevented projected city labels from overlapping the navigation, dataset/brief cards, chart dock, and scene controls using a tested viewport-aware placement helper.
 - Removed blur from the dossier backdrop to keep charts crisp; added initial dialog focus, Tab trapping, Escape close, and focus restoration.
 - Checks: `npm run typecheck` ok, `npm test -- --reporter=dot` 143/143 passed, `npm run build` ok (existing 500 kB chunk warning).
+
+## Phase 18 — Refine Mobile Navigation and Earth Hover Reticle
+- Moved mobile replay into the utility row, balanced the dataset tabs, and spaced the Earth × Sun label; shortened the orbit hint and hid it while a modal is open.
+- Aligned hover and selected reticles to the local Earth surface normal, offset the hover ring, and enabled polygon offset/render ordering to prevent clipping.
+- Checks: `npm run typecheck` ok, `npm test -- --reporter=dot` 143/143 passed, `npm run build` ok (existing 500 kB chunk warning).

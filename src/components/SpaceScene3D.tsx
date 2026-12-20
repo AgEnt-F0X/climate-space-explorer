@@ -583,6 +583,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
     // ─── Crisp 3D Aerospace Target Reticle ───
     const reticleGroup = new THREE.Group();
+    const surfaceAxis = new THREE.Vector3(0, 0, 1);
     const coreDotGeo = new THREE.SphereGeometry(0.022, 16, 16);
     const coreDotMat = new THREE.MeshBasicMaterial({ color: 0xeef4fc, transparent: true, opacity: 1 });
     reticleGroup.add(new THREE.Mesh(coreDotGeo, coreDotMat));
@@ -625,15 +626,19 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       transparent: true,
       opacity: 0.85,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
     const hoverRing = new THREE.Mesh(hoverRingGeo, hoverRingMat);
+    hoverRing.renderOrder = 8;
     hoverRing.visible = false;
     earthSpinner.add(hoverRing);
 
     const positionReticle = (lat: number, lon: number) => {
       const pos = latLonToVec3(lat, lon, EARTH_RADIUS + 0.022);
       reticleGroup.position.copy(pos);
-      reticleGroup.lookAt(pos.clone().multiplyScalar(2));
+      reticleGroup.quaternion.setFromUnitVectors(surfaceAxis, pos.clone().normalize());
     };
     positionReticle(propsRef.current.lat ?? DEFAULT_LAT, propsRef.current.lon ?? DEFAULT_LON);
 
@@ -947,11 +952,12 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       if (hit && propsRef.current.mode === 'city') {
         container.style.cursor = 'crosshair';
         const localPt = earthMesh.worldToLocal(hit.point.clone());
-        const surfacePos = localPt.clone().normalize().multiplyScalar(EARTH_RADIUS + 0.024);
+        const surfaceNormal = localPt.normalize();
+        const surfacePos = surfaceNormal.clone().multiplyScalar(EARTH_RADIUS * 1.012);
         hoverRing.position.copy(surfacePos);
-        hoverRing.lookAt(surfacePos.clone().multiplyScalar(2));
+        hoverRing.quaternion.setFromUnitVectors(surfaceAxis, surfaceNormal);
         hoverRing.visible = true;
-        const coords = vec3ToLatLon(localPt);
+        const coords = vec3ToLatLon(surfaceNormal);
         if (cursorTextRef.current) {
           cursorTextRef.current.textContent = `${fmtCoordPair(coords.lat, coords.lon)} · Click to sample`;
         }
@@ -1536,9 +1542,11 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
               <RotateCcw size={12} strokeWidth={1.5} aria-hidden="true" />
             </button>
           </div>
-          <p className="pointer-events-none caption-label text-[11px] text-subtle">
-            Drag to orbit · Scroll to zoom · Click globe
-          </p>
+          {!props.modalOpen && (
+            <p className="pointer-events-none max-w-[190px] whitespace-normal text-right text-[11px] leading-4 text-subtle">
+              Drag to orbit · Scroll to zoom
+            </p>
+          )}
         </div>
       )}
     </>

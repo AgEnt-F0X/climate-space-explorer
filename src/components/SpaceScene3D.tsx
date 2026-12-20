@@ -1493,21 +1493,23 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       </div>
 
       {/* Live hover cursor coordinate readout */}
-      <div
-        ref={cursorHudRef}
-        data-hud-obstacle
-        aria-hidden="true"
-        className="obs-panel pointer-events-none fixed bottom-[184px] left-5 z-20 hidden rounded-[10px] px-3 py-1.5 font-mono text-xs text-muted transition-opacity duration-150 lg:block"
-        style={{ opacity: 0 }}
-      >
-        <span ref={cursorTextRef}>--</span>
-      </div>
+      {!props.modalOpen && (
+        <div
+          ref={cursorHudRef}
+          data-hud-obstacle
+          aria-hidden="true"
+          className="obs-panel pointer-events-none fixed bottom-[224px] left-5 z-20 hidden rounded-[10px] px-3 py-1.5 font-mono text-xs text-muted transition-opacity duration-150 lg:block"
+          style={{ opacity: 0 }}
+        >
+          <span ref={cursorTextRef}>--</span>
+        </div>
+      )}
 
       {/* Floating Zoom Micro-Controls (Observatory mode only, staggered reveal with HUD) */}
-      {!props.horizonMode && (
+      {!props.horizonMode && !props.modalOpen && (
         <div
           data-hud-obstacle
-          className={`fixed right-4 bottom-[180px] z-20 hidden flex-col items-end gap-1.5 sm:flex lg:right-5 lg:bottom-[184px] ${
+          className={`fixed right-4 bottom-[220px] z-20 hidden flex-col items-end gap-1.5 sm:flex lg:right-5 lg:bottom-[224px] ${
             (props.hudVisible ?? true)
               ? 'pointer-events-auto translate-y-0 opacity-100 transition-[opacity,transform] duration-500 delay-[190ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
               : 'pointer-events-none translate-y-2 opacity-0'
@@ -1542,11 +1544,9 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
               <RotateCcw size={12} strokeWidth={1.5} aria-hidden="true" />
             </button>
           </div>
-          {!props.modalOpen && (
-            <p className="pointer-events-none max-w-[190px] whitespace-normal text-right text-[11px] leading-4 text-subtle">
-              Drag to orbit · Scroll to zoom
-            </p>
-          )}
+          <p className="pointer-events-none max-w-[190px] whitespace-normal text-right text-[11px] leading-4 text-subtle">
+            Drag to orbit · Scroll to zoom
+          </p>
         </div>
       )}
     </>

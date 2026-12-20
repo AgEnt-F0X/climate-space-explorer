@@ -661,3 +661,7 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - Moved mobile replay into the utility row, balanced the dataset tabs, and spaced the Earth × Sun label; shortened the orbit hint and hid it while a modal is open.
 - Aligned hover and selected reticles to the local Earth surface normal, offset the hover ring, and enabled polygon offset/render ordering to prevent clipping.
 - Checks: `npm run typecheck` ok, `npm test -- --reporter=dot` 143/143 passed, `npm run build` ok (existing 500 kB chunk warning).
+
+## Phase 19 — Reposition Observatory Scene Controls
+- Hid floating zoom controls and cursor readout while the dossier or CSV dialog is open, and raised controls/readout 40px to clear the chart dock.
+- Checks: `npm run typecheck` ok, `npm test -- --reporter=dot` 143/143 passed, `npm run build` ok (existing 500 kB chunk warning).

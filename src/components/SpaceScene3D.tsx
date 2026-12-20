@@ -89,6 +89,7 @@ const EARTH_FS = `
   uniform vec3 uSunDir;
   uniform vec3 uAtmColor;
   uniform float uHasClouds;
+  uniform float uCloudIsAlpha;
   uniform float uCloudOffset;
   varying vec2 vUv;
   varying vec3 vNormalWorld;
@@ -97,69 +98,54 @@ const EARTH_FS = `
   vec3 toLin(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 
   void main() {
-    vec3 Ng = normalize(vNormalWorld);
+    vec3 N = normalize(vNormalWorld);
     vec3 V = normalize(cameraPosition - vWorldPos);
-    vec3 N = Ng;
 
     vec4 tex = texture2D(uDay, vUv);
     vec3 alb = toLin(tex.rgb);
 
-    // Detect ocean pixels for specular sun glint & smooth surface
-    float ocean = smoothstep(0.0, 0.12, tex.b - max(tex.r, tex.g) * 1.08 + 0.05);
+    // Smooth ocean detection for subtle sun sheen
+    float ocean = smoothstep(0.0, 0.14, tex.b - max(tex.r, tex.g) * 1.06 + 0.04);
 
-    // Procedural mountain relief bump from luminance gradient (no extra bump texture needed)
-    float h = dot(tex.rgb, vec3(0.3, 0.59, 0.11));
-    float bs = 0.008 * (1.0 - ocean);
-    vec2 fw = fwidth(vUv);
-    bs *= 1.0 - smoothstep(0.0007, 0.0038, max(fw.x, fw.y));
-    vec3 sx = dFdx(vWorldPos);
-    vec3 sy = dFdy(vWorldPos);
-    vec3 r1 = cross(sy, N);
-    vec3 r2 = cross(N, sx);
-    float det = dot(sx, r1);
-    vec3 g = dFdx(h) * r1 + dFdy(h) * r2;
-    float gl = length(g);
-    if (gl > 0.00001) g *= min(gl, 0.6) / gl;
-    N = normalize(abs(det) * N - sign(det) * bs * g);
-
-    // Bright daylight wrap + crisp terminator
+    // Bright daylight wrap + crisp sunset terminator
     vec3 sun = normalize(uSunDir);
-    float dg = dot(Ng, sun);
-    float d = dot(N, sun);
-    float lit = clamp((d + 0.24) / 1.24, 0.0, 1.0) * smoothstep(-0.14, 0.12, dg);
+    float dg = dot(N, sun);
+    float lit = clamp((dg + 0.22) / 1.22, 0.0, 1.0) * smoothstep(-0.15, 0.14, dg);
 
-    // Cloud layer + subtle projected cloud shadows (no fract() -> keeps GPU mipmaps clean)
+    // Clean cloud sampling: strictly alpha for PNG, strictly luminance (.r) for JPEG
     float cld = 0.0;
     float cs = 0.0;
     if (uHasClouds > 0.5) {
       vec2 cuv = vec2(vUv.x + uCloudOffset, vUv.y);
       vec4 cSample = texture2D(uClouds, cuv);
-      float rawCloud = max(cSample.r, cSample.a * cSample.r);
-      cld = smoothstep(0.22, 0.88, rawCloud) * 0.65;
-      vec4 csSample = texture2D(uClouds, cuv + vec2(0.0022, -0.0012));
-      cs = smoothstep(0.25, 0.85, max(csSample.r, csSample.a * csSample.r)) * 0.45;
+      float rawCloud = mix(cSample.r, cSample.a, uCloudIsAlpha);
+      cld = smoothstep(0.14, 0.86, rawCloud) * 0.62;
+
+      vec4 csSample = texture2D(uClouds, cuv + vec2(0.002, -0.001));
+      float rawShadow = mix(csSample.r, csSample.a, uCloudIsAlpha);
+      cs = smoothstep(0.18, 0.85, rawShadow) * 0.32;
     }
 
-    vec3 col = alb * lit * (1.0 - 0.35 * cs);
+    vec3 col = alb * lit * (1.0 - cs);
 
-    // Softer ocean specular glint (avoids blowing out Arabian Sea)
+    // Subtle ocean specular gleam (no blown-out white blob)
     vec3 Hh = normalize(sun + V);
     float nh = max(dot(N, Hh), 0.0);
-    col += vec3(1.0, 0.95, 0.85) * ocean * (1.0 - cld * 0.85) * (pow(nh, 180.0) * 0.85 + pow(nh, 36.0) * 0.10) * lit;
+    col += vec3(1.0, 0.95, 0.88) * ocean * (1.0 - cld * 0.9) * (pow(nh, 240.0) * 0.42 + pow(nh, 36.0) * 0.06) * lit;
 
-    // Bright daylight clouds
-    col = mix(col, vec3(0.96, 0.98, 1.0) * (lit * 0.92 + 0.14), cld * 0.82);
+    // Bright soft clouds
+    col = mix(col, vec3(0.97, 0.98, 1.0) * (lit * 0.92 + 0.12), cld * 0.85);
 
-    // Rayleigh blue atmosphere limb + warm golden-coral sunset along terminator
-    float mu = max(dot(Ng, V), 0.0);
-    float fr = pow(1.0 - mu, 3.2);
+    // Rayleigh blue atmosphere limb + warm sunset along terminator
+    float mu = max(dot(N, V), 0.0);
+    float fr = pow(1.0 - mu, 3.3);
     float dy = smoothstep(-0.22, 0.45, dg);
-    vec3 tint = mix(vec3(1.0, 0.42, 0.18), uAtmColor, smoothstep(-0.02, 0.38, dg));
-    col = mix(col, col * 0.65 + tint * lit * 0.55, fr * 0.78 * dy) + tint * fr * (dy * 0.38 + 0.12);
+    vec3 tint = mix(vec3(1.0, 0.44, 0.18), uAtmColor, smoothstep(-0.02, 0.38, dg));
+    col = mix(col, col * 0.68 + tint * lit * 0.52, fr * 0.72 * dy) + tint * fr * (dy * 0.34 + 0.10);
 
-    // Lighter twilight ambient fill on the night side (never pitch-black crushed)
-    vec3 nightFill = alb * 0.11 * mix(vec3(0.28, 0.45, 0.78), uAtmColor, 0.4);
-    col = col * 2.55 + nightFill;
+    // Lifted twilight fill on night side
+    vec3 nightFill = alb * 0.12 * mix(vec3(0.28, 0.46, 0.8), uAtmColor, 0.35);
+    col = col * 2.45 + nightFill;
 
     // Filmic exponential tone-mapping + gamma encode
     col = vec3(1.0) - exp(-col * 1.18);
@@ -593,8 +579,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
   const resetViewRef = useRef<(() => void) | null>(null);
 
   const [webglFailed, setWebglFailed] = useState(false);
-  const [hoverGlobe, setHoverGlobe] = useState(false);
-  const [draggingUi, setDraggingUi] = useState(false);
 
   useEffect(() => {
     if (leaderNameRef.current) {
@@ -648,9 +632,15 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     renderer.setClearColor(0x000000, 0);
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.touchAction = 'none';
+    renderer.domElement.style.userSelect = 'none';
+    renderer.domElement.draggable = false;
     container.appendChild(renderer.domElement);
 
     const onContextLost = (event: Event) => {
@@ -761,6 +751,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       uSunDir: { value: sunDirVec },
       uAtmColor: { value: new THREE.Color(0x5cc8ff) },
       uHasClouds: { value: 0 },
+      uCloudIsAlpha: { value: 0 },
       uCloudOffset: { value: 0 },
     };
 
@@ -817,17 +808,34 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       () => {},
     );
     loader.load(
-      '/textures/earth-clouds.png',
+      '/textures/earth-clouds.jpg',
       (tex) => {
         if (disposed) { tex.dispose(); return; }
         configureTexture(tex);
         loadedCloudTex = tex;
         earthUniforms.uClouds.value = tex;
+        earthUniforms.uCloudIsAlpha.value = 0;
         earthUniforms.uHasClouds.value = 1;
         if (prefersReduced) renderer.render(scene, camera);
       },
       undefined,
-      () => {},
+      () => {
+        // Fallback to alpha-channel PNG if JPEG unavailable
+        loader.load(
+          '/textures/earth-clouds.png',
+          (tex) => {
+            if (disposed) { tex.dispose(); return; }
+            configureTexture(tex);
+            loadedCloudTex = tex;
+            earthUniforms.uClouds.value = tex;
+            earthUniforms.uCloudIsAlpha.value = 1;
+            earthUniforms.uHasClouds.value = 1;
+            if (prefersReduced) renderer.render(scene, camera);
+          },
+          undefined,
+          () => {},
+        );
+      },
     );
 
     // ─── Crisp 3D Aerospace Target Reticle ───
@@ -1101,28 +1109,27 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
     const onPointerDown = (e: PointerEvent) => {
       if (propsRef.current.horizonMode || introRunning) return;
-      if (e.button !== 0) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
       isDragging = true;
-      focusTarget = null; // Immediately yield control to the user
+      focusTarget = null;
       velX = 0;
       velY = 0;
-      setDraggingUi(true);
       hoverRing.visible = false;
       if (cursorHudRef.current) cursorHudRef.current.style.opacity = '0';
       dragStartX = lastX = e.clientX;
       dragStartY = lastY = e.clientY;
       downTime = performance.now();
+      container.style.cursor = 'grabbing';
       try {
         renderer.domElement.setPointerCapture(e.pointerId);
       } catch {
         /* ignore */
       }
-      renderer.domElement.style.cursor = 'grabbing';
     };
 
     const onPointerMove = (e: PointerEvent) => {
       if (propsRef.current.horizonMode || introRunning) {
-        setHoverGlobe(false);
         hoverRing.visible = false;
         if (cursorHudRef.current) cursorHudRef.current.style.opacity = '0';
         return;
@@ -1132,7 +1139,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         const dy = e.clientY - lastY;
         lastX = e.clientX;
         lastY = e.clientY;
-        const rotSpeed = 0.0055 * (camera.position.z / DEFAULT_ZOOM);
+        const rotSpeed = 0.006 * (camera.position.z / DEFAULT_ZOOM);
         earthSpinner.rotation.y += dx * rotSpeed;
         earthSpinner.rotation.x = THREE.MathUtils.clamp(
           earthSpinner.rotation.x + dy * rotSpeed,
@@ -1141,6 +1148,11 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         );
         velY = dx * rotSpeed;
         velX = dy * rotSpeed;
+        // Critical: render immediately even if OS prefers-reduced-motion is ON
+        if (prefersReduced) {
+          updateProjectedCallout(false);
+          renderer.render(scene, camera);
+        }
         return;
       }
       const now = performance.now();
@@ -1148,7 +1160,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       lastHoverTime = now;
       const hit = getEarthHit(e.clientX, e.clientY);
       if (hit && propsRef.current.mode === 'city') {
-        setHoverGlobe(true);
+        container.style.cursor = 'crosshair';
         const localPt = earthMesh.worldToLocal(hit.point.clone());
         const surfacePos = localPt.clone().normalize().multiplyScalar(EARTH_RADIUS + 0.024);
         hoverRing.position.copy(surfacePos);
@@ -1160,7 +1172,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         }
         if (cursorHudRef.current) cursorHudRef.current.style.opacity = '1';
       } else {
-        setHoverGlobe(hit !== null);
+        container.style.cursor = 'grab';
         hoverRing.visible = false;
         if (cursorHudRef.current) cursorHudRef.current.style.opacity = '0';
       }
@@ -1174,8 +1186,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       } catch {
         /* ignore */
       }
-      setDraggingUi(false);
-      renderer.domElement.style.cursor = 'grab';
+      container.style.cursor = 'grab';
 
       const dist = Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY);
       const dur = performance.now() - downTime;
@@ -1190,10 +1201,10 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       }
     };
 
-    // OrbitWatch smooth exponential zoom on plain wheel AND Shift+Scroll directly over 3D canvas
+    // OrbitWatch smooth exponential zoom on plain wheel OR Shift+Scroll over open space
     const onWheel = (e: WheelEvent) => {
       if (propsRef.current.horizonMode || introRunning) return;
-      if (e.shiftKey || e.target === renderer.domElement) {
+      if (e.shiftKey || e.target === renderer.domElement || e.target === container) {
         e.preventDefault();
         targetZoomRef.current = THREE.MathUtils.clamp(
           targetZoomRef.current * Math.exp(e.deltaY * 0.0012),
@@ -1208,7 +1219,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
-    renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
@@ -1274,9 +1285,9 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
 
       syncCityFocus();
 
-      // Advance cloud offset smoothly in single shader pass
+      // Gentle cloud drift (slow enough that continents never feel detached from poles)
       if (!instant && !prefersReduced && earthUniforms.uHasClouds.value > 0.5) {
-        earthUniforms.uCloudOffset.value += dt * 0.003;
+        earthUniforms.uCloudOffset.value += dt * 0.0012;
       }
 
       // ─── Surface-to-Space Rocket Launch (INTRO_DURATION_MS = 3200) ───
@@ -1552,7 +1563,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('wheel', onWheel);
+      window.removeEventListener('wheel', onWheel);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
 
       proceduralTex.dispose();
@@ -1573,18 +1584,15 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     return <FallbackBackdrop mode={props.mode} horizonMode={props.horizonMode} />;
   }
 
-  const cursorClass =
-    props.horizonMode || props.introActive
-      ? 'pointer-events-none'
-      : draggingUi
-        ? 'cursor-grabbing'
-        : hoverGlobe
-          ? 'cursor-crosshair'
-          : 'cursor-grab';
-
   return (
     <>
-      <div ref={containerRef} aria-hidden="true" className={`fixed inset-0 z-0 ${cursorClass}`} />
+      <div
+        ref={containerRef}
+        aria-hidden="true"
+        className={`fixed inset-0 z-0 select-none touch-none ${
+          props.horizonMode || props.introActive ? 'pointer-events-none' : 'pointer-events-auto cursor-grab'
+        }`}
+      />
 
       {/* 3D-to-2D Projected City Callout Leader Line (clean OrbitWatch style, hidden <768px) */}
       <div

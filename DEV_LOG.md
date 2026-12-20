@@ -545,3 +545,19 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - `node ./node_modules/typescript/bin/tsc --noEmit` → clean.
 - `npx vitest run --reporter=dot` → **140 passed / 140** (11 files, 5.42 s).
 - `npm run build` → OK (first-screen JS `405.89 kB` / `132.14 kB` gzip, lazy `SpaceScene3D` `579.48 kB` / `147.80 kB` gzip).
+
+---
+
+## Phase 11.2 — 4K/2K Textures, `uCloudIsAlpha` Shader Fix & Bulletproof Drag (`main`)
+
+**Commit:** `fix(3d): fix cloud alpha shader bug, bulletproof drag-to-orbit, and upgrade Earth textures`
+
+### Fixed
+- **Textures (`public/textures/`):** Downloaded OrbitWatch 8K sources into temp and resized with Pillow: `earth-day.jpg` (`4096×2048` progressive JPEG, `725,001 B`) and `earth-clouds.jpg` (`2048×1024` grayscale JPEG, `539,789 B`). Removed old `earth-clouds.png` and temp 8K files.
+- **Shader (`src/components/SpaceScene3D.tsx`):** Replaced `EARTH_FS` with `uCloudIsAlpha` (`0.0` for JPEG luminance `.r`, `1.0` for PNG fallback `.a`), removed noisy `dFdx`/`dFdy` JPEG bump, softened Arabian Sea sun glare (`pow(nh, 240.0) * 0.42 + pow(nh, 36.0) * 0.06`), slowed cloud drift to `0.0012`, and raised `renderer.setPixelRatio` cap to `2`.
+- **Drag-to-orbit (`src/components/SpaceScene3D.tsx`):** Enforced `touch-action: none` + `user-select: none` on `renderer.domElement` and container div, removed `draggingUi`/`hoverGlobe` React state in favor of direct `container.style.cursor` updates, added immediate `prefersReduced` render inside `onPointerMove`, and moved `wheel` listener to `window`.
+
+### Verified
+- `node ./node_modules/typescript/bin/tsc --noEmit` → clean.
+- `npx vitest run --reporter=dot` → **140 passed / 140** (11 files, 7.00 s).
+- `npm run build` → OK (`index` `405.89 kB` / `132.13 kB` gzip, lazy `SpaceScene3D` `579.20 kB` / `147.56 kB` gzip).

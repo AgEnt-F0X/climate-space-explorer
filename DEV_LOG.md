@@ -685,3 +685,8 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - Replaced stepped orbital marker indexing with continuous ellipse positions for the satellite and asteroids.
 - Added Solar System Scope 8K Milky Way sky texture with 2K fallback and CC BY 4.0 attribution.
 - Checks: `npm.cmd run typecheck` ok, `npm.cmd run build` ok (existing 500 kB chunk warning), `npx.cmd vitest run --reporter=dot --testTimeout=30000 --hookTimeout=30000 --isolate=false --maxWorkers=1` 143/143 passed.
+
+## Phase 24 - Refine Earth-Sun Solar Disk
+- Replaced the oversized animated plasma with a smaller warm-white solar disk and soft halo, moved it farther from Earth, and kept a subtle sunspot-state glow response.
+- Removed the solar-wind particles and their animation.
+- Checks: `npm.cmd run typecheck` ok, `npm.cmd run build` ok (existing 500 kB chunk warning), `npx.cmd vitest run --reporter=dot --testTimeout=30000 --hookTimeout=30000 --isolate=false --maxWorkers=1` 143/143 passed.

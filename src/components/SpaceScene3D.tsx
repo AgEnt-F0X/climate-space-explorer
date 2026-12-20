@@ -187,42 +187,6 @@ const HALO_FS = `
   }
 `;
 
-// Cheap 2-octave procedural solar plasma shader for Earth × Sun centerpiece
-const SUN_VERTEX = `
-  varying vec3 vNormal;
-  varying vec3 vPos;
-  varying vec3 vViewDir;
-  void main() {
-    vNormal = normalize(normalMatrix * normal);
-    vPos = position;
-    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-    vViewDir = normalize(-mvPos.xyz);
-    gl_Position = projectionMatrix * mvPos;
-  }
-`;
-
-const SUN_FRAG = `
-  uniform float uTime;
-  uniform float uBoost;
-  uniform float uOpacity;
-  varying vec3 vNormal;
-  varying vec3 vPos;
-  varying vec3 vViewDir;
-  void main() {
-    float n1 = sin(vPos.x * 9.0 + uTime * 1.4) * sin(vPos.y * 8.5 - uTime * 1.1) * sin(vPos.z * 8.0 + uTime * 0.9);
-    float n2 = sin(vPos.x * 19.0 - uTime * 2.2) * cos(vPos.y * 17.0 + uTime * 1.7);
-    float turb = 0.5 + 0.3 * n1 + 0.2 * n2;
-    float rim = 1.0 - clamp(dot(normalize(vNormal), normalize(vViewDir)), 0.0, 1.0);
-    vec3 core = vec3(1.0, 0.96, 0.88);
-    vec3 mid = vec3(0.96, 0.62, 0.04);
-    vec3 edge = vec3(0.92, 0.34, 0.05);
-    vec3 col = mix(core, mid, smoothstep(0.25, 0.8, turb));
-    col = mix(col, edge, pow(rim, 1.6));
-    col += core * pow(rim, 4.0) * (0.65 + uBoost * 0.35);
-    gl_FragColor = vec4(col * (1.0 + uBoost * 0.2), uOpacity);
-  }
-`;
-
 function createProceduralEarthTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -741,56 +705,36 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     const ambientNode = new THREE.Mesh(nodeGeo, ambientNodeMat);
     ambientOrbit.add(ambientNode);
 
-    // ─── Solar Plasma Centerpiece (earth-sun mode) ───
+    // ─── Solar disk (earth-sun mode) ───
     const sunGroup = new THREE.Group();
-    sunGroup.position.set(2.9, 1.38, -2.2);
+    sunGroup.position.set(2.9, 1.38, -3.3);
     sunGroup.visible = false;
     scene.add(sunGroup);
 
-    const sunUniforms = { uTime: { value: 0 }, uBoost: { value: 0.4 }, uOpacity: { value: 0 } };
-    const sunGeo = new THREE.SphereGeometry(0.5, 40, 40);
-    const sunMat = new THREE.ShaderMaterial({
-      vertexShader: SUN_VERTEX,
-      fragmentShader: SUN_FRAG,
-      uniforms: sunUniforms,
+    const sunGeo = new THREE.SphereGeometry(0.28, 40, 40);
+    const sunMat = new THREE.MeshBasicMaterial({
+      color: 0xfff1c6,
       transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      toneMapped: false,
     });
     sunGroup.add(new THREE.Mesh(sunGeo, sunMat));
     createdGeos.push(sunGeo);
     createdMats.push(sunMat);
 
-    const sunGlowTex = createGlowTexture('rgba(255, 240, 180, 0.95)', 'rgba(245, 158, 11, 0.38)');
+    const sunGlowTex = createGlowTexture('rgba(255, 249, 218, 0.72)', 'rgba(255, 174, 64, 0.16)');
     const sunGlowMat = new THREE.SpriteMaterial({
       map: sunGlowTex,
       blending: THREE.AdditiveBlending,
       transparent: true,
       depthWrite: false,
-      opacity: 0.92,
+      opacity: 0.5,
     });
     const sunGlow = new THREE.Sprite(sunGlowMat);
-    sunGlow.scale.set(2.9, 2.9, 1);
+    sunGlow.scale.set(0.95, 0.95, 1);
     sunGroup.add(sunGlow);
     createdMats.push(sunGlowMat);
-
-    const windCount = 180;
-    const windPos = new Float32Array(windCount * 3);
-    const windPhase = new Float32Array(windCount);
-    for (let i = 0; i < windCount; i++) windPhase[i] = Math.random();
-    const windGeo = new THREE.BufferGeometry();
-    windGeo.setAttribute('position', new THREE.BufferAttribute(windPos, 3));
-    const windMat = new THREE.PointsMaterial({
-      color: 0xffb347,
-      size: 0.045,
-      blending: THREE.AdditiveBlending,
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-    });
-    const solarWind = new THREE.Points(windGeo, windMat);
-    solarWind.visible = false;
-    scene.add(solarWind);
-    createdGeos.push(windGeo);
-    createdMats.push(windMat);
 
     // ─── Asteroid Orbital Radar (asteroids mode) ───
     const asteroidGroup = new THREE.Group();
@@ -934,7 +878,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     let modePulseStartMs = -1;
     const MODE_PULSE_MS = 650;
     let sunFade = propsRef.current.mode === 'earth-sun' && !propsRef.current.horizonMode ? 1 : 0;
-    let windFade = sunFade > 0 && propsRef.current.sunspotsActive ? 1 : 0;
     let asteroidFade = propsRef.current.mode === 'asteroids' ? 1 : 0;
     let csvFade = propsRef.current.mode === 'csv' ? 1 : 0;
 
@@ -1272,7 +1215,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         }
 
         sunGroup.visible = false;
-        solarWind.visible = false;
         asteroidGroup.visible = false;
         csvGroup.visible = false;
         updateProjectedCallout(p.horizonMode || chromeFade <= 0.01, chromeFade);
@@ -1317,17 +1259,14 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       // B2: Smooth cross-fade for dataset-specific 3D layers
       const fadeRate = instant || prefersReduced ? 1 : Math.min(1, dt * 4.8);
       const sunTarget = p.mode === 'earth-sun' && !p.horizonMode ? 1 : 0;
-      const windTarget = sunTarget > 0 && Boolean(p.sunspotsActive) ? 1 : 0;
       const asteroidTarget = p.mode === 'asteroids' ? 1 : 0;
       const csvTarget = p.mode === 'csv' ? 1 : 0;
 
       sunFade = THREE.MathUtils.lerp(sunFade, sunTarget, fadeRate);
-      windFade = THREE.MathUtils.lerp(windFade, windTarget, fadeRate);
       asteroidFade = THREE.MathUtils.lerp(asteroidFade, asteroidTarget, fadeRate);
       csvFade = THREE.MathUtils.lerp(csvFade, csvTarget, fadeRate);
 
       sunGroup.visible = sunFade > 0.01;
-      solarWind.visible = windFade > 0.01;
       asteroidGroup.visible = asteroidFade > 0.01;
       csvGroup.visible = csvFade > 0.01;
 
@@ -1343,29 +1282,9 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       haloUniforms.uColor.value.lerp(targetAtm, lerp);
 
       if (sunGroup.visible) {
-        sunUniforms.uTime.value = elapsed;
-        sunUniforms.uBoost.value = p.sunspotsActive ? 1.0 : 0.35;
-        sunUniforms.uOpacity.value = sunFade;
-        sunMat.depthWrite = sunFade > 0.5;
-        const baseScale = p.sunspotsActive ? 3.3 : 2.4;
-        const pulse = prefersReduced ? 0 : Math.sin(elapsed * 2.2) * 0.14;
-        sunGlow.scale.set(baseScale + pulse, baseScale + pulse, 1);
-        sunGlowMat.opacity = (p.sunspotsActive ? 0.96 : 0.72) * sunFade;
-      }
-
-      if (solarWind.visible) {
-        windMat.opacity = 0.72 * windFade;
-        const wArr = windGeo.attributes.position.array as Float32Array;
-        for (let i = 0; i < windCount; i++) {
-          windPhase[i] = (windPhase[i] + dt * (0.28 + (i % 7) * 0.03)) % 1;
-          const t = windPhase[i];
-          const spread = Math.sin(i * 12.9898) * 0.75 * t;
-          const arcY = Math.cos(i * 78.233) * 0.55 * t;
-          wArr[i * 3] = THREE.MathUtils.lerp(2.55, 0.25, t) + spread * 0.3;
-          wArr[i * 3 + 1] = THREE.MathUtils.lerp(1.2, 0.22, t) + Math.sin(t * Math.PI) * 0.25 + arcY;
-          wArr[i * 3 + 2] = THREE.MathUtils.lerp(-2.0, 0.2, t) + spread * 0.6;
-        }
-        windGeo.attributes.position.needsUpdate = true;
+        sunMat.color.setHex(p.sunspotsActive ? 0xffedba : 0xfff6dc);
+        sunMat.opacity = sunFade;
+        sunGlowMat.opacity = (p.sunspotsActive ? 0.56 : 0.46) * sunFade;
       }
 
       const targetY = p.horizonMode ? -2.35 : 0.22;

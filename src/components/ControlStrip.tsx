@@ -143,11 +143,12 @@ export function ControlStrip({
           <button
             type="button"
             onClick={onReplayLaunch}
-            title="Replay Earth-to-space launch sequence"
+            title="Replay orbital flyby"
+            aria-label="Replay orbit"
             className="obs-btn-ghost ml-1 inline-flex items-center gap-1.5 px-3 py-1 text-xs text-muted hover:text-ink"
           >
             <RotateCw size={12} strokeWidth={1.5} aria-hidden="true" />
-            Replay launch
+            Replay orbit
           </button>
         </div>
 

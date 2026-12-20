@@ -46,78 +46,51 @@ export function playTelemetryTick(): void {
   }
 }
 
-/** 6.0s Land-to-Space launch profile: ignition rumble + sub-bass swell + stage-sep chime at ~3.45s. */
+/** Subtle 2.2s orbital synth swell + soft harmonic lock chime (opt-in only). */
 export function playLaunchAudio(): void {
   try {
     const ctx = getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const duration = 6.0;
 
-    // 1. Deep bandpass-filtered rocket noise (softens above 60 km)
-    const bufferSize = Math.floor(ctx.sampleRate * duration);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
-
+    // 1. Low-pass filtered sine/triangle fifth pad (110 Hz + 165 Hz)
     const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.Q.setValueAtTime(0.85, now);
-    filter.frequency.setValueAtTime(110, now);
-    filter.frequency.exponentialRampToValueAtTime(280, now + 1.4);
-    filter.frequency.exponentialRampToValueAtTime(85, now + 3.4);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(380, now);
+    filter.connect(ctx.destination);
 
-    const rumbleGain = ctx.createGain();
-    rumbleGain.gain.setValueAtTime(0.0001, now);
-    rumbleGain.gain.linearRampToValueAtTime(0.055, now + 0.45);
-    rumbleGain.gain.setValueAtTime(0.05, now + 1.8);
-    rumbleGain.gain.exponentialRampToValueAtTime(0.004, now + 3.4);
-    rumbleGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    const padGain = ctx.createGain();
+    padGain.gain.setValueAtTime(0.0001, now);
+    padGain.gain.linearRampToValueAtTime(0.024, now + 0.6);
+    padGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.0);
+    padGain.connect(filter);
 
-    noise.connect(filter);
-    filter.connect(rumbleGain);
-    rumbleGain.connect(ctx.destination);
-    noise.start(now);
-    noise.stop(now + duration);
-
-    // 2. Gentle 52 Hz sub-bass swell during ignition & atmospheric climb (0.4s -> 3.0s)
-    const sub = ctx.createOscillator();
-    const subGain = ctx.createGain();
-    sub.type = 'sine';
-    sub.frequency.setValueAtTime(52, now + 0.35);
-    sub.frequency.linearRampToValueAtTime(58, now + 2.0);
-    sub.frequency.exponentialRampToValueAtTime(38, now + 3.6);
-    subGain.gain.setValueAtTime(0.0001, now);
-    subGain.gain.linearRampToValueAtTime(0.045, now + 0.6);
-    subGain.gain.exponentialRampToValueAtTime(0.0001, now + 3.7);
-    sub.connect(subGain);
-    subGain.connect(ctx.destination);
-    sub.start(now + 0.35);
-    sub.stop(now + 3.8);
-
-    // 3. Crisp two-tone orbital chime synced right to Stage Separation (~3.45s)
-    const chimeNotes = [
-      { freq: 660, start: 3.45, dur: 0.28 },
-      { freq: 990, start: 3.68, dur: 0.45 },
+    const padSpecs: { freq: number; type: OscillatorType }[] = [
+      { freq: 110, type: 'sine' },
+      { freq: 165, type: 'triangle' },
     ];
-    for (const note of chimeNotes) {
+    for (const spec of padSpecs) {
       const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(note.freq, now + note.start);
-      g.gain.setValueAtTime(0.0001, now + note.start);
-      g.gain.linearRampToValueAtTime(0.035, now + note.start + 0.03);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.dur);
-      osc.connect(g);
-      g.connect(ctx.destination);
-      osc.start(now + note.start);
-      osc.stop(now + note.start + note.dur + 0.02);
+      osc.type = spec.type;
+      osc.frequency.setValueAtTime(spec.freq, now);
+      osc.connect(padGain);
+      osc.start(now);
+      osc.stop(now + 2.05);
     }
+
+    // 2. Soft harmonic lock chime (440 Hz -> 660 Hz) at t + 1.6s
+    const chimeOsc = ctx.createOscillator();
+    const chimeGain = ctx.createGain();
+    chimeOsc.type = 'sine';
+    chimeOsc.frequency.setValueAtTime(440, now + 1.6);
+    chimeOsc.frequency.exponentialRampToValueAtTime(660, now + 1.85);
+    chimeGain.gain.setValueAtTime(0.0001, now + 1.6);
+    chimeGain.gain.linearRampToValueAtTime(0.018, now + 1.64);
+    chimeGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.2);
+    chimeOsc.connect(chimeGain);
+    chimeGain.connect(ctx.destination);
+    chimeOsc.start(now + 1.6);
+    chimeOsc.stop(now + 2.22);
   } catch {
     // Silent fallback
   }

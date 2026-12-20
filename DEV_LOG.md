@@ -614,3 +614,21 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - `npx vitest run --reporter=dot` → **140 passed / 140** (11 files, 6.45 s).
 - `npm run build` → OK (`index` `412.98 kB` / `133.87 kB` gzip, CSS `43.39 kB` / `8.41 kB` gzip; lazy `SpaceScene3D` `588.58 kB` / `150.41 kB` gzip).
 - `src/utils/chartMath.ts` and all frozen files untouched. No browser automation run.
+
+---
+
+## Phase 13 — 2.2s 4K Earth Horizon Pull-Back & Live NASA ISS Flyby (`main`)
+
+**Commit:** `feat(3d): replace procedural rocket launch with 2.2s 4K Earth horizon pullback and live NASA ISS flyby`
+
+### Built
+- **Local ISS & Draco assets (`public/models/iss.glb`, `public/draco/`):** Downloaded OrbitWatch's Draco-compressed NASA ISS model (`39,708` bytes, valid `glTF` header) and copied `three`'s local glTF Draco decoder (`draco_decoder.js` `512,465` B, `draco_decoder.wasm` `192,420` B, `draco_wasm_wrapper.js` `58,456` B) for zero-CDN offline decoding.
+- **SpaceScene3D (`src/components/SpaceScene3D.tsx`):** Removed all procedural ground-launch clutter (`SKY_VS`/`SKY_FS`, `skyDome`, `createSoftPuffTexture`, `buildLaunchpadGroup`, `buildAscentClouds`, `createRocketRollTexture`, `buildRocketGroup`, `warpLines`), wired async `GLTFLoader` + `DRACOLoader` loading into `issRoot` (normalized to unit size with procedural satellite fallback and StrictMode-safe `disposeObjectTree` + `dracoLoader.dispose()`), implemented the 2.2s backlit Earth horizon pull-back + foreground ISS sweep curving via quadratic Bezier onto the live inclined orbital ring, and kept the real ISS orbiting live in Observatory mode.
+- **Overlay, nav & audio (`OrbitalIntro.tsx`, `ControlStrip.tsx`, `spaceAudio.ts`):** Streamlined `OrbitalIntro.tsx` to quiet obsidian DOM-ref-only pills (`Climate × Space` / `ISS orbital pass · 420 km` → `Acquiring global observatory`, `420 km` / `7.66 km/s`, `2px` progress bar, `Skip intro`), updated desktop button label to `Replay orbit`, and replaced the rocket-roar audio in `playLaunchAudio()` with a quiet 2.2s synth swell + harmonic lock chime.
+
+### Verified
+- `public/models/iss.glb` (`39,708` B, header `glTF`) + `public/draco/draco_decoder.wasm` (`192,420` B).
+- `npx tsc --noEmit` → clean.
+- `npx vitest run --reporter=dot` → **140 passed / 140** (11 files, 5.33 s).
+- `npm run build` → OK (`index` `411.69 kB` / `133.37 kB` gzip, CSS `44.14 kB` / `8.46 kB` gzip; lazy `SpaceScene3D` `671.57 kB` / `174.08 kB` gzip, `asteroids-cad` `306.79 kB` / `96.37 kB` gzip, `csvImport` `25.38 kB` / `9.80 kB` gzip).
+- Zero frozen-file edits. No browser automation run.

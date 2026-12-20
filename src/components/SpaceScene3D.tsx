@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 
 export interface SpaceScene3DProps {
   mode: 'city' | 'earth-sun' | 'asteroids' | 'csv';
@@ -23,16 +25,12 @@ const DEFAULT_ZOOM = 5.4;
 const MIN_ZOOM = 3.1;
 const MAX_ZOOM = 9.0;
 const EARTH_RADIUS = 1.45;
-const INTRO_DURATION_MS = 6200;
+const INTRO_DURATION_MS = 2200;
 
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
 const easeInOutCubic = (t: number) => {
   const x = Math.max(0, Math.min(1, t));
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-};
-const easeInQuad = (t: number) => {
-  const x = Math.max(0, Math.min(1, t));
-  return x * x;
 };
 
 function latLonToVec3(lat: number, lon: number, radius: number): THREE.Vector3 {
@@ -264,310 +262,6 @@ function createProceduralEarthTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-// ─── Atmospheric Sky-to-Space Transition Shader (hides stars on land) ───
-const SKY_VS = `
-  varying vec3 vDir;
-  void main() {
-    vDir = normalize(position);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
-
-const SKY_FS = `
-  uniform float uAscent;
-  uniform float uAlpha;
-  varying vec3 vDir;
-  void main() {
-    float h = clamp(vDir.y * 0.5 + 0.5, 0.0, 1.0);
-
-    vec3 dayZenith = vec3(0.14, 0.42, 0.78);
-    vec3 dayMid = vec3(0.36, 0.66, 0.94);
-    vec3 dayHorizon = vec3(0.84, 0.92, 0.99);
-
-    vec3 stratZenith = vec3(0.02, 0.05, 0.14);
-    vec3 stratMid = vec3(0.06, 0.16, 0.38);
-    vec3 stratHorizon = vec3(0.24, 0.56, 0.88);
-
-    vec3 spaceCol = vec3(0.043, 0.075, 0.133);
-
-    float tStrat = smoothstep(0.08, 0.52, uAscent);
-    float tSpace = smoothstep(0.45, 0.82, uAscent);
-
-    vec3 zenith = mix(mix(dayZenith, stratZenith, tStrat), spaceCol, tSpace);
-    vec3 mid = mix(mix(dayMid, stratMid, tStrat), spaceCol, tSpace);
-    vec3 horizon = mix(mix(dayHorizon, stratHorizon, tStrat), vec3(0.07, 0.14, 0.28), tSpace);
-
-    float upper = smoothstep(0.46, 0.92, h);
-    float midBand = smoothstep(0.42, 0.66, h);
-    vec3 col = mix(horizon, mid, midBand);
-    col = mix(col, zenith, upper);
-
-    vec3 sunDir = normalize(vec3(0.65, 0.18, -0.74));
-    float sunGlow = pow(max(dot(normalize(vDir), sunDir), 0.0), 10.0) * (1.0 - tStrat) * 0.35;
-    col += vec3(1.0, 0.88, 0.68) * sunGlow;
-
-    gl_FragColor = vec4(col, uAlpha);
-  }
-`;
-
-function createSoftPuffTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  if (ctx) {
-    const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
-    g.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-    g.addColorStop(0.42, 'rgba(240, 246, 255, 0.55)');
-    g.addColorStop(0.75, 'rgba(215, 232, 252, 0.18)');
-    g.addColorStop(1, 'rgba(215, 232, 252, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 128, 128);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.needsUpdate = true;
-  return tex;
-}
-
-interface LaunchpadRig {
-  group: THREE.Group;
-  arms: THREE.Mesh[];
-  smokeSprites: { sprite: THREE.Sprite; dirX: number; dirZ: number; speed: number; baseScale: number }[];
-  fadeMats: THREE.Material[];
-  geos: THREE.BufferGeometry[];
-  mats: THREE.Material[];
-}
-
-function buildLaunchpadGroup(puffTex: THREE.CanvasTexture): LaunchpadRig {
-  const geos: THREE.BufferGeometry[] = [];
-  const mats: THREE.Material[] = [];
-  const fadeMats: THREE.Material[] = [];
-  const group = new THREE.Group();
-
-  // 1. Sunlit coastal terrain extending toward horizon
-  const landGeo = new THREE.PlaneGeometry(58, 58, 36, 36);
-  landGeo.rotateX(-Math.PI / 2);
-  const pos = landGeo.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
-  const cConcrete = new THREE.Color('#64748b');
-  const cGrass = new THREE.Color('#3f6a4c');
-  const cCoastal = new THREE.Color('#2c5244');
-  const cRidge = new THREE.Color('#47657a');
-  const tmp = new THREE.Color();
-
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    const r = Math.hypot(x, z);
-    let y = 0;
-    if (r > 3.2) {
-      const hillMask = Math.min(1, (r - 3.2) / 6.0);
-      y =
-        hillMask *
-        (Math.sin(x * 0.22) * Math.cos(z * 0.19) * 0.65 +
-          Math.sin((x + z) * 0.12) * 0.42 +
-          Math.max(0, -z - 6) * 0.08);
-    }
-    pos.setY(i, y);
-
-    if (r < 2.2) tmp.copy(cConcrete);
-    else if (r < 11) tmp.copy(cGrass).lerp(cCoastal, (r - 2.2) / 8.8);
-    else tmp.copy(cCoastal).lerp(cRidge, Math.min(1, (r - 11) / 14));
-    colors[i * 3] = tmp.r;
-    colors[i * 3 + 1] = tmp.g;
-    colors[i * 3 + 2] = tmp.b;
-  }
-  landGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  landGeo.computeVertexNormals();
-
-  const landMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.92,
-    metalness: 0.04,
-    transparent: true,
-    opacity: 1,
-  });
-  const landMesh = new THREE.Mesh(landGeo, landMat);
-  landMesh.position.y = -0.82;
-  group.add(landMesh);
-  geos.push(landGeo);
-  mats.push(landMat);
-  fadeMats.push(landMat);
-
-  // 2. Raised concrete launch apron + recessed flame trench
-  const padGeo = new THREE.CylinderGeometry(1.15, 1.38, 0.24, 8);
-  const padMat = new THREE.MeshStandardMaterial({
-    color: 0x94a3b8,
-    roughness: 0.85,
-    metalness: 0.08,
-    transparent: true,
-    opacity: 1,
-  });
-  const padMesh = new THREE.Mesh(padGeo, padMat);
-  padMesh.position.y = -0.7;
-  group.add(padMesh);
-  geos.push(padGeo);
-  mats.push(padMat);
-  fadeMats.push(padMat);
-
-  const trenchGeo = new THREE.BoxGeometry(0.46, 0.26, 1.6);
-  const trenchMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    roughness: 0.9,
-    transparent: true,
-    opacity: 1,
-  });
-  const trench = new THREE.Mesh(trenchGeo, trenchMat);
-  trench.position.set(0, -0.68, 0);
-  group.add(trench);
-  geos.push(trenchGeo);
-  mats.push(trenchMat);
-  fadeMats.push(trenchMat);
-
-  // 3. PortalGL-inspired Steel Umbilical Launch Tower
-  const towerX = -0.44;
-  const tPts: number[] = [];
-  const half = 0.12;
-  for (let i = 0; i <= 7; i++) {
-    const y = -0.58 + i * 0.28;
-    tPts.push(
-      towerX - half, y, -half, towerX + half, y, -half,
-      towerX + half, y, -half, towerX + half, y, half,
-      towerX + half, y, half, towerX - half, y, half,
-      towerX - half, y, half, towerX - half, y, -half,
-    );
-    if (i < 7) {
-      const y2 = y + 0.28;
-      tPts.push(
-        towerX - half, y, half, towerX + half, y2, half,
-        towerX + half, y, half, towerX - half, y2, half,
-        towerX - half, y, -half, towerX + half, y2, -half,
-        towerX + half, y, -half, towerX - half, y2, -half,
-      );
-    }
-  }
-  for (const [cx, cz] of [[-half, -half], [half, -half], [half, half], [-half, half]]) {
-    tPts.push(towerX + cx, -0.58, cz, towerX + cx, -0.58 + 7 * 0.28, cz);
-  }
-  const towerGeo = new THREE.BufferGeometry();
-  towerGeo.setAttribute('position', new THREE.Float32BufferAttribute(tPts, 3));
-  const towerMat = new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.85 });
-  group.add(new THREE.LineSegments(towerGeo, towerMat));
-  geos.push(towerGeo);
-  mats.push(towerMat);
-  fadeMats.push(towerMat);
-
-  // 2 Retractable Umbilical Swing Arms
-  const armGeo = new THREE.BoxGeometry(0.32, 0.028, 0.035);
-  armGeo.translate(0.16, 0, 0);
-  const armMat = new THREE.MeshStandardMaterial({
-    color: 0xd93829,
-    roughness: 0.45,
-    metalness: 0.35,
-    transparent: true,
-    opacity: 1,
-  });
-  const arms: THREE.Mesh[] = [];
-  for (const ay of [0.22, 0.72]) {
-    const arm = new THREE.Mesh(armGeo, armMat);
-    arm.position.set(towerX + half, ay, 0);
-    group.add(arm);
-    arms.push(arm);
-  }
-  geos.push(armGeo);
-  mats.push(armMat);
-  fadeMats.push(armMat);
-
-  // 4. Billowing launch exhaust smoke/steam sprites
-  const smokeSprites: LaunchpadRig['smokeSprites'] = [];
-  for (let i = 0; i < 24; i++) {
-    const angle = (i / 24) * Math.PI * 2 + (i % 3) * 0.2;
-    const sMat = new THREE.SpriteMaterial({
-      map: puffTex,
-      color: i % 4 === 0 ? 0xffedd5 : 0xf1f5f9,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
-    const sp = new THREE.Sprite(sMat);
-    sp.position.set(Math.cos(angle) * 0.18, -0.52, Math.sin(angle) * 0.18);
-    group.add(sp);
-    mats.push(sMat);
-    smokeSprites.push({
-      sprite: sp,
-      dirX: Math.cos(angle),
-      dirZ: Math.sin(angle),
-      speed: 0.9 + (i % 5) * 0.35,
-      baseScale: 0.55 + (i % 4) * 0.22,
-    });
-  }
-
-  return { group, arms, smokeSprites, fadeMats, geos, mats };
-}
-
-interface AscentCloudsRig {
-  group: THREE.Group;
-  items: { sprite: THREE.Sprite; baseX: number; baseY: number; baseZ: number; speed: number; maxOpacity: number }[];
-  mats: THREE.Material[];
-}
-
-function buildAscentClouds(puffTex: THREE.CanvasTexture): AscentCloudsRig {
-  const group = new THREE.Group();
-  const items: AscentCloudsRig['items'] = [];
-  const mats: THREE.Material[] = [];
-
-  for (let i = 0; i < 24; i++) {
-    // Keep a clear corridor around x = 0, z = 0 so the rocket stays sharply visible
-    const side = i % 2 === 0 ? -1 : 1;
-    const baseX = side * (1.25 + ((i * 7) % 10) * 0.42);
-    const baseY = 2.6 + (i / 24) * 5.2;
-    const baseZ = -4.5 + ((i * 11) % 10) * 0.67;
-    const scale = 1.6 + (i % 4) * 0.7;
-    const maxOpacity = 0.42 + (i % 3) * 0.14;
-
-    const mat = new THREE.SpriteMaterial({
-      map: puffTex,
-      color: i % 3 === 0 ? 0xf8fafc : 0xe0f2fe,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
-    const sp = new THREE.Sprite(mat);
-    sp.position.set(baseX, baseY, baseZ);
-    sp.scale.set(scale * 1.45, scale * 0.85, 1);
-    group.add(sp);
-    mats.push(mat);
-    items.push({ sprite: sp, baseX, baseY, baseZ, speed: 0.82 + (i % 5) * 0.12, maxOpacity });
-  }
-
-  return { group, items, mats };
-}
-
-function createRocketRollTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#eef4fc';
-    ctx.fillRect(0, 0, 256, 256);
-    // Bold PortalGL crimson upper Stage 1 tank band
-    ctx.fillStyle = '#d93829';
-    ctx.fillRect(0, 48, 256, 36);
-    // Crisp dark NASA-style roll-pattern blocks
-    ctx.fillStyle = '#111c30';
-    ctx.fillRect(0, 14, 128, 26);
-    ctx.fillRect(128, 102, 128, 36);
-    ctx.fillRect(0, 196, 256, 22);
-    ctx.fillStyle = '#5cc8ff';
-    ctx.fillRect(0, 88, 256, 6);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 function createGlowTexture(innerHex: string, midHex: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -612,176 +306,23 @@ function buildOrbitEllipse(
   return { obj: loop, points: pts };
 }
 
-interface RocketRig {
-  root: THREE.Group;
-  stage1: THREE.Group;
-  stage2: THREE.Group;
-  plume1: THREE.Mesh;
-  plume2: THREE.Mesh;
-  sepFlashMat: THREE.SpriteMaterial;
-  stage1Mats: THREE.MeshStandardMaterial[];
-  geos: THREE.BufferGeometry[];
-  mats: THREE.Material[];
-  rollTex: THREE.CanvasTexture;
-}
-
-function buildRocketGroup(puffTex: THREE.CanvasTexture): RocketRig {
-  const geos: THREE.BufferGeometry[] = [];
-  const mats: THREE.Material[] = [];
-  const stage1Mats: THREE.MeshStandardMaterial[] = [];
-
-  const root = new THREE.Group();
-  const stage1 = new THREE.Group();
-  const stage2 = new THREE.Group();
-  root.add(stage1);
-  root.add(stage2);
-
-  const rollTex = createRocketRollTexture();
-
-  const s1Geo = new THREE.CylinderGeometry(0.11, 0.12, 1.05, 24);
-  const s1Mat = new THREE.MeshStandardMaterial({
-    map: rollTex,
-    roughness: 0.45,
-    metalness: 0.18,
-    transparent: true,
-    opacity: 1,
+function disposeObjectTree(obj: THREE.Object3D): void {
+  obj.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) {
+      const mesh = child as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        if (!m) continue;
+        for (const value of Object.values(m)) {
+          if (value && typeof value === 'object' && 'isTexture' in value && (value as THREE.Texture).isTexture) {
+            (value as THREE.Texture).dispose();
+          }
+        }
+        m.dispose();
+      }
+    }
   });
-  stage1.add(new THREE.Mesh(s1Geo, s1Mat));
-  geos.push(s1Geo);
-  mats.push(s1Mat);
-  stage1Mats.push(s1Mat);
-
-  const collarGeo = new THREE.CylinderGeometry(0.106, 0.112, 0.14, 24);
-  const collarMat = new THREE.MeshStandardMaterial({
-    color: 0x172640,
-    roughness: 0.35,
-    metalness: 0.72,
-    transparent: true,
-    opacity: 1,
-  });
-  const collar = new THREE.Mesh(collarGeo, collarMat);
-  collar.position.y = 0.57;
-  stage1.add(collar);
-  geos.push(collarGeo);
-  mats.push(collarMat);
-  stage1Mats.push(collarMat);
-
-  const finGeo = new THREE.BoxGeometry(0.02, 0.3, 0.16);
-  geos.push(finGeo);
-  for (let i = 0; i < 4; i++) {
-    const fin = new THREE.Mesh(finGeo, collarMat);
-    const angle = (i * Math.PI) / 2;
-    fin.position.set(Math.sin(angle) * 0.145, -0.37, Math.cos(angle) * 0.145);
-    fin.rotation.y = angle;
-    stage1.add(fin);
-  }
-
-  const bellGeo = new THREE.ConeGeometry(0.042, 0.12, 12, 1, true);
-  geos.push(bellGeo);
-  for (let i = 0; i < 3; i++) {
-    const bell = new THREE.Mesh(bellGeo, collarMat);
-    const a = (i / 3) * Math.PI * 2;
-    bell.position.set(Math.cos(a) * 0.052, -0.56, Math.sin(a) * 0.052);
-    stage1.add(bell);
-  }
-
-  const p1Geo = new THREE.ConeGeometry(0.11, 0.78, 16);
-  p1Geo.translate(0, -0.39, 0);
-  const p1Mat = new THREE.MeshBasicMaterial({
-    color: 0xffb347,
-    blending: THREE.AdditiveBlending,
-    transparent: true,
-    opacity: 0.9,
-    depthWrite: false,
-  });
-  const plume1 = new THREE.Mesh(p1Geo, p1Mat);
-  plume1.rotation.x = Math.PI;
-  plume1.position.y = -0.58;
-  // Blazing white-hot inner core flame
-  const p1CoreMat = new THREE.MeshBasicMaterial({
-    color: 0xfffbeb,
-    blending: THREE.AdditiveBlending,
-    transparent: true,
-    opacity: 0.95,
-    depthWrite: false,
-  });
-  const p1Core = new THREE.Mesh(p1Geo, p1CoreMat);
-  p1Core.scale.setScalar(0.55);
-  plume1.add(p1Core);
-  stage1.add(plume1);
-  geos.push(p1Geo);
-  mats.push(p1Mat, p1CoreMat);
-
-  const s2Geo = new THREE.CylinderGeometry(0.095, 0.102, 0.44, 24);
-  const s2Mat = new THREE.MeshStandardMaterial({
-    color: 0xeef4fc,
-    roughness: 0.4,
-    metalness: 0.25,
-  });
-  const s2Body = new THREE.Mesh(s2Geo, s2Mat);
-  s2Body.position.y = 0.86;
-  stage2.add(s2Body);
-  geos.push(s2Geo);
-  mats.push(s2Mat);
-
-  const bandGeo = new THREE.CylinderGeometry(0.097, 0.097, 0.06, 24);
-  const bandMat = new THREE.MeshBasicMaterial({ color: 0x5cc8ff });
-  const band = new THREE.Mesh(bandGeo, bandMat);
-  band.position.y = 0.92;
-  stage2.add(band);
-  geos.push(bandGeo);
-  mats.push(bandMat);
-
-  const coneGeo = new THREE.ConeGeometry(0.096, 0.34, 24);
-  const cone = new THREE.Mesh(coneGeo, s2Mat);
-  cone.position.y = 1.25;
-  stage2.add(cone);
-  geos.push(coneGeo);
-
-  const p2Geo = new THREE.ConeGeometry(0.075, 0.65, 16);
-  p2Geo.translate(0, -0.325, 0);
-  const p2Mat = new THREE.MeshBasicMaterial({
-    color: 0x7dd6ff,
-    blending: THREE.AdditiveBlending,
-    transparent: true,
-    opacity: 0.92,
-    depthWrite: false,
-  });
-  const plume2 = new THREE.Mesh(p2Geo, p2Mat);
-  plume2.rotation.x = Math.PI;
-  plume2.position.y = 0.63;
-  plume2.scale.set(0, 0, 0);
-  // White-cyan inner core for vacuum thruster
-  const p2CoreMat = new THREE.MeshBasicMaterial({
-    color: 0xe0f2fe,
-    blending: THREE.AdditiveBlending,
-    transparent: true,
-    opacity: 0.95,
-    depthWrite: false,
-  });
-  const p2Core = new THREE.Mesh(p2Geo, p2CoreMat);
-  p2Core.scale.setScalar(0.5);
-  plume2.add(p2Core);
-  stage2.add(plume2);
-  geos.push(p2Geo);
-  mats.push(p2Mat, p2CoreMat);
-
-  // Brief Stage Separation flash sprite at interstage (y = 0.62)
-  const sepFlashMat = new THREE.SpriteMaterial({
-    map: puffTex,
-    color: 0xfffbeb,
-    blending: THREE.AdditiveBlending,
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-  });
-  const sepFlash = new THREE.Sprite(sepFlashMat);
-  sepFlash.position.y = 0.62;
-  sepFlash.scale.set(1.15, 1.15, 1);
-  root.add(sepFlash);
-  mats.push(sepFlashMat);
-
-  return { root, stage1, stage2, plume1, plume2, sepFlashMat, stage1Mats, geos, mats, rollTex };
 }
 
 function buildSatellite(): {
@@ -959,7 +500,7 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     );
     camera.position.set(0, 0, DEFAULT_ZOOM);
 
-    // Bright lighting for rocket, satellite, and metallic geometry
+    // Bright lighting for ISS, satellite, and metallic geometry
     const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0b1322, 0.9);
     scene.add(hemiLight);
 
@@ -994,65 +535,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     });
     const stars = new THREE.Points(starGeo, starMat);
     scene.add(stars);
-
-    // Subtle rising atmosphere streaks for launch phase 2
-    const warpCount = 120;
-    const warpPos = new Float32Array(warpCount * 6);
-    const warpSpeeds = new Float32Array(warpCount);
-    for (let i = 0; i < warpCount; i++) {
-      const x = (Math.random() - 0.5) * 9;
-      const y = (Math.random() - 0.5) * 10;
-      const z = -2 + Math.random() * 4;
-      warpSpeeds[i] = 10 + Math.random() * 14;
-      warpPos[i * 6] = x;
-      warpPos[i * 6 + 1] = y;
-      warpPos[i * 6 + 2] = z;
-      warpPos[i * 6 + 3] = x;
-      warpPos[i * 6 + 4] = y + 0.65;
-      warpPos[i * 6 + 5] = z;
-    }
-    const warpGeo = new THREE.BufferGeometry();
-    warpGeo.setAttribute('position', new THREE.BufferAttribute(warpPos, 3));
-    const warpMat = new THREE.LineBasicMaterial({
-      color: 0xbae6fd,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
-    const warpLines = new THREE.LineSegments(warpGeo, warpMat);
-    warpLines.visible = false;
-    scene.add(warpLines);
-
-    // Soft Puff Texture + Atmospheric Sky Dome + Land Launchpad + 3D Ascent Clouds
-    const puffTex = createSoftPuffTexture();
-
-    const skyGeo = new THREE.SphereGeometry(42, 32, 24);
-    const skyUniforms = { uAscent: { value: 0 }, uAlpha: { value: 1 } };
-    const skyMat = new THREE.ShaderMaterial({
-      vertexShader: SKY_VS,
-      fragmentShader: SKY_FS,
-      uniforms: skyUniforms,
-      side: THREE.BackSide,
-      depthWrite: false,
-      transparent: true,
-    });
-    const skyDome = new THREE.Mesh(skyGeo, skyMat);
-    skyDome.renderOrder = -10;
-    skyDome.visible = false;
-    scene.add(skyDome);
-
-    const pad = buildLaunchpadGroup(puffTex);
-    pad.group.visible = false;
-    scene.add(pad.group);
-
-    const ascentClouds = buildAscentClouds(puffTex);
-    ascentClouds.group.visible = false;
-    scene.add(ascentClouds.group);
-
-    // Rocket Launch Assembly (no standalone gantry — launch tower lives in padGroup)
-    const rocket = buildRocketGroup(puffTex);
-    rocket.root.visible = false;
-    scene.add(rocket.root);
 
     // ─── Earth Group (OrbitWatch Photographic Shader + Single Exponential Halo) ───
     const earthGroup = new THREE.Group();
@@ -1219,21 +701,79 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
     };
     positionReticle(propsRef.current.lat ?? DEFAULT_LAT, propsRef.current.lon ?? DEFAULT_LON);
 
-    // ─── Orbital Climate Sentinel Satellite ───
-    const sat = buildSatellite();
-    earthGroup.add(sat.group);
-    const satOrbit = buildOrbitEllipse(1.88, 1.74, 0.42, -0.24, 0x5cc8ff, 0.36, false);
+    // ─── Orbital NASA ISS (with instant procedural satellite fallback) ───
+    const issRoot = new THREE.Group();
+    const proceduralSat = buildSatellite();
+    issRoot.add(proceduralSat.group);
+    scene.add(issRoot);
+
+    const satOrbit = buildOrbitEllipse(1.88, 1.74, 0.42, -0.24, 0x5cc8ff, 0.28, false);
     earthGroup.add(satOrbit.obj);
 
+    // Track real ISS resources for React 19 StrictMode cleanup
+    let issModelRoot: THREE.Object3D | null = null;
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('/draco/');
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.setDRACOLoader(dracoLoader);
+
+    gltfLoader.load(
+      '/models/iss.glb',
+      (gltf) => {
+        if (disposed) {
+          disposeObjectTree(gltf.scene);
+          return;
+        }
+        const model = gltf.scene || gltf.scenes[0];
+        if (!model) return;
+
+        // Normalize bounding box to exact unit size (1.0) centered at origin
+        const box = new THREE.Box3().setFromObject(model);
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        model.position.sub(center);
+
+        // Gently boost metallic/solar-array readability under directional sunlight
+        model.traverse((child) => {
+          if ((child as THREE.Mesh).isMesh) {
+            const mesh = child as THREE.Mesh;
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            for (const m of mats) {
+              if (m && 'envMapIntensity' in m) {
+                const std = m as THREE.MeshStandardMaterial;
+                std.roughness = Math.min(0.65, std.roughness ?? 0.5);
+              }
+            }
+          }
+        });
+
+        const normalized = new THREE.Group();
+        normalized.add(model);
+        normalized.scale.setScalar(1 / maxDim);
+        // Slight artistic roll so solar arrays catch sunlight dramatically
+        normalized.rotation.set(0.22, Math.PI * 0.35, -0.14);
+
+        issModelRoot = normalized;
+        proceduralSat.group.visible = false;
+        issRoot.add(normalized);
+        if (prefersReduced) renderer.render(scene, camera);
+      },
+      undefined,
+      () => {
+        // Silent fallback: keep proceduralSat visible
+      },
+    );
+
     const createdGeos: THREE.BufferGeometry[] = [
-      starGeo, warpGeo, skyGeo, earthGeo, haloGeo,
+      starGeo, earthGeo, haloGeo,
       coreDotGeo, ringInnerGeo, ringOuterGeo, tickGeo, hoverRingGeo,
-      satOrbit.obj.geometry, ...pad.geos, ...rocket.geos, ...sat.geos,
+      satOrbit.obj.geometry, ...proceduralSat.geos,
     ];
     const createdMats: THREE.Material[] = [
-      starMat, warpMat, skyMat, earthMat, haloMat,
+      starMat, earthMat, haloMat,
       coreDotMat, ringInnerMat, ringOuterMat, tickMat, hoverRingMat,
-      satOrbit.obj.material as THREE.Material, ...pad.mats, ...ascentClouds.mats, ...rocket.mats, ...sat.mats,
+      satOrbit.obj.material as THREE.Material, ...proceduralSat.mats,
     ];
 
     const ambientOrbit = buildOrbitEllipse(2.38, 1.92, -0.44, 0.34, 0x5be3a0, 0.45, false);
@@ -1365,44 +905,21 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       }
       introRunning = true;
       introStartMs = performance.now();
-      earthGroup.visible = false;
-      pad.group.visible = true;
-      skyDome.visible = true;
-      skyUniforms.uAscent.value = 0;
-      skyUniforms.uAlpha.value = 1;
-      stars.visible = false;
-      ascentClouds.group.visible = false;
-      rocket.root.visible = true;
-      rocket.stage1.visible = true;
-      rocket.stage1.position.set(0, 0, 0);
-      rocket.stage1.rotation.set(0, 0, 0);
-      rocket.stage2.position.set(0, 0, 0);
-      rocket.stage2.rotation.set(0, 0, 0);
-      rocket.plume2.scale.set(0, 0, 0);
-      rocket.sepFlashMat.opacity = 0;
-      for (const m of rocket.stage1Mats) m.opacity = 1;
-      warpLines.visible = false;
-      warpMat.opacity = 0;
+      satOrbit.obj.visible = false;
+      (satOrbit.obj.material as THREE.LineBasicMaterial).opacity = 0;
     };
 
     finishIntroRef.current = () => {
       if (!introRunning) return;
       introRunning = false;
-      skyDome.visible = false;
-      pad.group.visible = false;
-      ascentClouds.group.visible = false;
-      rocket.root.visible = false;
-      rocket.stage1.visible = true;
-      rocket.sepFlashMat.opacity = 0;
-      warpLines.visible = false;
-      warpMat.opacity = 0;
       stars.visible = true;
       starMat.opacity = 0.85;
       earthGroup.visible = true;
-      earthGroup.scale.setScalar(1);
+      earthGroup.scale.setScalar(propsRef.current.horizonMode ? 1.4 : 1.0);
       earthGroup.position.set(0, propsRef.current.horizonMode ? -2.35 : 0.22, 0);
       haloUniforms.uCenter.value.copy(earthGroup.position);
-      haloUniforms.uRadius.value = EARTH_RADIUS;
+      haloUniforms.uRadius.value = EARTH_RADIUS * earthGroup.scale.x;
+      (satOrbit.obj.material as THREE.LineBasicMaterial).opacity = 0.28;
       camera.position.set(0, 0, propsRef.current.horizonMode ? 5.2 : targetZoomRef.current);
       camera.lookAt(0, 0, 0);
     };
@@ -1650,6 +1167,19 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
     };
 
+    const ISS_ORBIT_SCALE = 0.28; // Live orbiting ISS scale relative to Earth (radius 1.45)
+    const ISS_HERO_SCALE = 0.56;  // Dramatic close-pass scale during the first 0.9s flyby
+
+    const getOrbitPose = (tSec: number): { pos: THREE.Vector3; ahead: THREE.Vector3 } => {
+      const len = satOrbit.points.length;
+      const phase = ((tSec * 0.2) % (Math.PI * 2)) / (Math.PI * 2);
+      const idx = Math.floor(phase * len) % len;
+      const nextIdx = (idx + 3) % len;
+      const pos = satOrbit.points[idx].clone().applyEuler(satOrbit.obj.rotation).add(earthGroup.position);
+      const ahead = satOrbit.points[nextIdx].clone().applyEuler(satOrbit.obj.rotation).add(earthGroup.position);
+      return { pos, ahead };
+    };
+
     const applySceneState = (dt: number, nowMs: number, instant = false) => {
       const p = propsRef.current;
       const lerp = instant ? 1 : Math.min(1, dt * 4.2);
@@ -1661,22 +1191,16 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         earthUniforms.uCloudOffset.value += dt * 0.0012;
       }
 
-      // ─── 4-Act Land-to-Space Rocket Launch (INTRO_DURATION_MS = 6200) ───
+      // ─── 2.2s Low-Earth Orbit Pull-Back & Live NASA ISS Flyby ───
       if (introRunning) {
         const prog = Math.min(1, (nowMs - introStartMs) / INTRO_DURATION_MS);
         p.onIntroFrame?.(prog);
 
-        skyUniforms.uAscent.value = prog;
-        skyUniforms.uAlpha.value = prog < 0.48 ? 1.0 : Math.max(0, 1 - (prog - 0.48) / 0.24);
-        skyDome.visible = skyUniforms.uAlpha.value > 0.01;
-
-        const starAlpha = THREE.MathUtils.clamp((prog - 0.36) / 0.24, 0, 1);
-        stars.visible = starAlpha > 0.01;
-        starMat.opacity = starAlpha * 0.85;
-
+        // Stars & Earth are visible from frame 1 (already in sunlit low-Earth orbit!)
+        stars.visible = true;
+        starMat.opacity = 0.85;
+        earthGroup.visible = true;
         reticleGroup.visible = false;
-        sat.group.visible = false;
-        satOrbit.obj.visible = false;
         ambientOrbit.obj.visible = false;
         sunGroup.visible = false;
         solarWind.visible = false;
@@ -1684,213 +1208,76 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         csvGroup.visible = false;
         updateProjectedCallout(true);
 
-        // ACT 1 (0.00 -> 0.24): On Sunlit Earth Land — Umbilical Retract, Ignition Smoke & Liftoff
-        if (prog < 0.24) {
-          const t1 = prog / 0.24;
-          earthGroup.visible = false;
-          pad.group.visible = true;
-          ascentClouds.group.visible = false;
-          warpLines.visible = false;
-          rocket.root.visible = true;
-          rocket.stage1.visible = true;
-          rocket.root.scale.setScalar(0.82);
+        // Beat 1 (0.00 -> 0.36): Hold close on backlit 4K Earth horizon as ISS sweeps across foreground
+        // Beat 2 (0.36 -> 0.92): Smooth weighted pull-back from horizon into centered Observatory globe
+        const pullT = easeInOutCubic(Math.max(0, (prog - 0.32) / 0.64));
+        const eScale = THREE.MathUtils.lerp(2.45, 1.0, pullT);
+        const eY = THREE.MathUtils.lerp(-3.18, 0.22, pullT);
+        const eZ = THREE.MathUtils.lerp(-0.32, 0.0, pullT);
 
-          rocket.stage1.position.set(0, 0, 0);
-          rocket.stage1.rotation.set(0, 0, 0);
-          rocket.stage2.position.set(0, 0, 0);
-          for (const m of rocket.stage1Mats) m.opacity = 1;
-          rocket.plume2.scale.set(0, 0, 0);
-          rocket.sepFlashMat.opacity = 0;
+        earthGroup.scale.setScalar(eScale);
+        earthGroup.position.set(0, eY, eZ);
+        haloUniforms.uCenter.value.copy(earthGroup.position);
+        haloUniforms.uRadius.value = EARTH_RADIUS * eScale;
 
-          const armSwing = easeInOutCubic((t1 - 0.05) / 0.3);
-          for (const arm of pad.arms) {
-            arm.rotation.y = armSwing * 1.15;
-          }
+        // Gently rotate Earth into the active city's facing angle as we pull back
+        const introRotY = initialRot.y - (1 - pullT) * 0.22;
+        earthSpinner.rotation.x = THREE.MathUtils.lerp(earthSpinner.rotation.x, initialRot.x, 0.14);
+        earthSpinner.rotation.y = THREE.MathUtils.lerp(earthSpinner.rotation.y, introRotY, 0.14);
 
-          const ign = THREE.MathUtils.clamp((t1 - 0.12) / 0.22, 0, 1);
-          const climb = easeInQuad(Math.max(0, (t1 - 0.28) / 0.72));
+        // Smooth camera glide from low orbit out to DEFAULT_ZOOM (5.4)
+        camera.position.set(
+          THREE.MathUtils.lerp(-0.18, 0, pullT),
+          THREE.MathUtils.lerp(0.24, 0, pullT),
+          THREE.MathUtils.lerp(3.55, DEFAULT_ZOOM, pullT),
+        );
+        camera.lookAt(0, THREE.MathUtils.lerp(0.14, 0, pullT), 0);
 
-          const shake = ign * (1 - climb * 0.5) * 0.016;
-          const vibX = Math.sin(elapsed * 72) * shake;
-          const vibY = Math.cos(elapsed * 61) * shake * 0.6;
+        // Fade in the thin orbital track right as the ISS merges onto it (0.58 -> 0.94)
+        const orbitLineMat = satOrbit.obj.material as THREE.LineBasicMaterial;
+        const orbitFade = THREE.MathUtils.clamp((prog - 0.58) / 0.36, 0, 1);
+        satOrbit.obj.visible = orbitFade > 0.01;
+        orbitLineMat.opacity = orbitFade * 0.28;
 
-          pad.group.position.set(0, -climb * 2.4, 0);
-          for (const fm of pad.fadeMats) {
-            if ('opacity' in fm) (fm as THREE.Material & { opacity: number }).opacity = 1;
-          }
+        // ISS Trajectory: Foreground hero sweep -> seamless Bezier merge directly onto live orbit pose!
+        issRoot.visible = true;
+        const livePose = getOrbitPose(elapsed);
 
-          rocket.root.position.set(vibX, -0.04 + climb * 0.32 + vibY, 0);
-          rocket.root.rotation.set(0, 0, 0);
-          rocket.plume1.scale.set(
-            ign * 1.15,
-            ign * (0.85 + Math.abs(Math.sin(elapsed * 64)) * 0.55),
-            ign * 1.15,
+        if (prog < 0.45) {
+          // Smooth sunlit foreground flyby across the glowing Earth limb
+          const flyT = easeOutCubic(prog / 0.45);
+          const fx = THREE.MathUtils.lerp(-1.85, 0.35, flyT);
+          const fy = THREE.MathUtils.lerp(0.58, 0.28, flyT) + Math.sin(flyT * Math.PI) * 0.08;
+          const fz = THREE.MathUtils.lerp(1.45, 1.15, flyT);
+          issRoot.position.set(fx, fy, fz);
+          issRoot.scale.setScalar(THREE.MathUtils.lerp(ISS_HERO_SCALE * 1.08, ISS_HERO_SCALE, flyT));
+          issRoot.rotation.set(
+            THREE.MathUtils.lerp(0.25, 0.12, flyT),
+            THREE.MathUtils.lerp(-0.45, 0.15, flyT),
+            THREE.MathUtils.lerp(-0.12, -0.05, flyT),
           );
+        } else {
+          // Seamless curved insertion from end of hero sweep directly onto livePose.pos
+          const mergeT = easeInOutCubic((prog - 0.45) / 0.55);
+          const startPos = new THREE.Vector3(0.35, 0.28, 1.15);
+          const midArc = startPos.clone().lerp(livePose.pos, 0.5);
+          midArc.y += 0.35 * (1 - mergeT);
+          midArc.z += 0.25 * (1 - mergeT);
 
-          for (const s of pad.smokeSprites) {
-            const spread = ign * (0.25 + t1 * s.speed * 1.55);
-            s.sprite.position.set(
-              s.dirX * spread,
-              -0.52 + ign * 0.18 + Math.sin(elapsed * 6 + s.speed) * 0.04,
-              s.dirZ * spread,
-            );
-            const sc = s.baseScale * (0.4 + ign * 1.2 + climb * 0.9);
-            s.sprite.scale.set(sc, sc, 1);
-            (s.sprite.material as THREE.SpriteMaterial).opacity = ign * (1 - climb * 0.35) * 0.72;
-          }
-
-          camera.position.set(0.28 - climb * 0.14 + vibX * 0.7, 0.22 + climb * 0.15 + vibY * 0.7, 3.65 + climb * 0.35);
-          camera.lookAt(0, 0.35 + climb * 0.1, 0);
-        }
-        // ACT 2 (0.24 -> 0.50): Climbing Through Blue Sky & Punching Through 3D Clouds
-        else if (prog < 0.5) {
-          const t2 = (prog - 0.24) / 0.26;
-          earthGroup.visible = false;
-          rocket.root.visible = true;
-          rocket.root.scale.setScalar(THREE.MathUtils.lerp(0.82, 0.66, t2));
-
-          pad.group.visible = t2 < 0.55;
-          if (pad.group.visible) {
-            pad.group.position.set(0, -2.4 - easeInQuad(t2 / 0.55) * 14.0, 0);
-            const padOp = Math.max(0, 1 - t2 / 0.48);
-            for (const fm of pad.fadeMats) {
-              if ('opacity' in fm) (fm as THREE.Material & { opacity: number }).opacity = padOp;
-            }
-            for (const s of pad.smokeSprites) {
-              (s.sprite.material as THREE.SpriteMaterial).opacity = padOp * 0.45;
-            }
-          }
-
-          ascentClouds.group.visible = true;
-          const cloudFade = Math.sin(t2 * Math.PI);
-          for (const cl of ascentClouds.items) {
-            const yPos = cl.baseY - t2 * cl.speed * 11.5;
-            cl.sprite.position.set(cl.baseX, yPos, cl.baseZ);
-            (cl.sprite.material as THREE.SpriteMaterial).opacity = cloudFade * cl.maxOpacity;
-          }
-
-          const pitch = -easeInOutCubic(t2) * 0.62;
-          const microVib = Math.sin(elapsed * 55) * 0.005 * (1 - t2);
-          rocket.root.position.set(microVib - t2 * 0.18, 0.28 - t2 * 0.18, 0);
-          rocket.root.rotation.set(0, 0, pitch);
-          rocket.plume1.scale.set(1.1, 1.05 + Math.abs(Math.sin(elapsed * 68)) * 0.5, 1.1);
-          rocket.plume2.scale.set(0, 0, 0);
-          rocket.sepFlashMat.opacity = 0;
-
-          warpLines.visible = true;
-          warpMat.opacity = Math.sin(t2 * Math.PI) * 0.32;
-          const arr = warpGeo.attributes.position.array as Float32Array;
-          for (let i = 0; i < warpCount; i++) {
-            arr[i * 6 + 1] -= warpSpeeds[i] * 0.85 * dt;
-            arr[i * 6 + 4] -= warpSpeeds[i] * 0.85 * dt;
-            if (arr[i * 6 + 1] < -6) {
-              const ny = 6 + Math.random() * 3;
-              arr[i * 6 + 1] = ny;
-              arr[i * 6 + 4] = ny + 0.8;
-            }
-          }
-          warpGeo.attributes.position.needsUpdate = true;
-
-          camera.position.set(
-            THREE.MathUtils.lerp(0.14, 0, t2),
-            THREE.MathUtils.lerp(0.37, 0.12, t2),
-            THREE.MathUtils.lerp(4.0, 4.35, t2),
+          // Quadratic Bezier: (1-t)^2*P0 + 2(1-t)t*P1 + t^2*P2
+          const inv = 1 - mergeT;
+          issRoot.position.set(
+            inv * inv * startPos.x + 2 * inv * mergeT * midArc.x + mergeT * mergeT * livePose.pos.x,
+            inv * inv * startPos.y + 2 * inv * mergeT * midArc.y + mergeT * mergeT * livePose.pos.y,
+            inv * inv * startPos.z + 2 * inv * mergeT * midArc.z + mergeT * mergeT * livePose.pos.z,
           );
-          camera.lookAt(0, THREE.MathUtils.lerp(0.45, 0.1, t2), 0);
-        }
-        // ACT 3 (0.50 -> 0.74): Entering Space — Earth Horizon Rises + Stage Separation
-        else if (prog < 0.74) {
-          const t3 = (prog - 0.5) / 0.24;
-          pad.group.visible = false;
-          ascentClouds.group.visible = false;
-          warpLines.visible = false;
-
-          earthGroup.visible = true;
-          const horizonRise = easeOutCubic(t3);
-          const eScale = 2.55;
-          const eY = THREE.MathUtils.lerp(-5.8, -3.35, horizonRise);
-          earthGroup.scale.setScalar(eScale);
-          earthGroup.position.set(0, eY, -0.35);
-          haloUniforms.uCenter.value.copy(earthGroup.position);
-          haloUniforms.uRadius.value = EARTH_RADIUS * eScale;
-          earthSpinner.rotation.x = initialRot.x;
-          earthSpinner.rotation.y = initialRot.y - (1 - t3) * 0.25;
-
-          rocket.root.visible = true;
-          rocket.root.scale.setScalar(THREE.MathUtils.lerp(0.66, 0.56, t3));
-          const pitch = THREE.MathUtils.lerp(-0.62, -Math.PI * 0.47, easeInOutCubic(Math.min(1, t3 * 1.25)));
-          rocket.root.position.set(THREE.MathUtils.lerp(-0.18, 0.22, t3), THREE.MathUtils.lerp(0.1, 0.42, t3), 0.3);
-          rocket.root.rotation.set(0, 0, pitch);
-
-          if (t3 < 0.25) {
-            const throttle = Math.max(0.15, 1 - t3 / 0.25);
-            rocket.plume1.scale.set(throttle, throttle * 1.1, throttle);
-            rocket.plume2.scale.set(0, 0, 0);
-            rocket.sepFlashMat.opacity = 0;
-          } else {
-            const sep = (t3 - 0.25) / 0.75;
-            rocket.sepFlashMat.opacity = sep < 0.16 ? Math.sin((sep / 0.16) * Math.PI) * 0.95 : 0;
-            rocket.stage1.position.y = -easeOutCubic(sep) * 2.25;
-            rocket.stage1.rotation.z = sep * 0.52;
-            for (const m of rocket.stage1Mats) m.opacity = Math.max(0, 1 - sep * 1.25);
-            rocket.plume1.scale.setScalar(0);
-            rocket.stage2.position.y = easeInOutCubic(sep) * 0.95;
-            const p2Ramp = Math.min(1, sep * 4.5);
-            rocket.plume2.scale.set(
-              p2Ramp * 0.95,
-              p2Ramp * (0.95 + Math.abs(Math.sin(elapsed * 58)) * 0.42),
-              p2Ramp * 0.95,
-            );
-          }
-
-          camera.position.set(0, THREE.MathUtils.lerp(0.12, 0.06, t3), THREE.MathUtils.lerp(4.35, 4.65, t3));
-          camera.lookAt(0, THREE.MathUtils.lerp(0.1, 0.04, t3), 0);
-        }
-        // ACT 4 (0.74 -> 1.00): Orbital Pullback into Full Interactive Earth
-        else {
-          const t4 = (prog - 0.74) / 0.26;
-          const pull = easeInOutCubic(t4);
-          pad.group.visible = false;
-          ascentClouds.group.visible = false;
-          warpLines.visible = false;
-          earthGroup.visible = true;
-
-          const eScale = THREE.MathUtils.lerp(2.55, 1.0, pull);
-          const eY = THREE.MathUtils.lerp(-3.35, 0.22, pull);
-          const eZ = THREE.MathUtils.lerp(-0.35, 0.0, pull);
-          earthGroup.scale.setScalar(eScale);
-          earthGroup.position.set(0, eY, eZ);
-          haloUniforms.uCenter.value.copy(earthGroup.position);
-          haloUniforms.uRadius.value = EARTH_RADIUS * eScale;
-          earthSpinner.rotation.x = THREE.MathUtils.lerp(earthSpinner.rotation.x, initialRot.x, 0.12);
-          earthSpinner.rotation.y = THREE.MathUtils.lerp(earthSpinner.rotation.y, initialRot.y, 0.12);
-
-          rocket.root.visible = t4 < 0.72;
-          if (rocket.root.visible) {
-            const exitT = t4 / 0.72;
-            rocket.root.position.set(0.22 + exitT * 3.8, 0.42 + exitT * 0.65, 0.3);
-            rocket.root.scale.setScalar(Math.max(0.01, 0.56 * (1 - exitT * 0.85)));
-            rocket.stage1.visible = false;
-            rocket.plume2.scale.set(0.8, 0.85 + Math.abs(Math.sin(elapsed * 55)) * 0.3, 0.8);
-          }
-
-          camera.position.set(0, THREE.MathUtils.lerp(0.06, 0, pull), THREE.MathUtils.lerp(4.65, DEFAULT_ZOOM, pull));
-          camera.lookAt(0, THREE.MathUtils.lerp(0.04, 0, pull), 0);
+          issRoot.scale.setScalar(THREE.MathUtils.lerp(ISS_HERO_SCALE, ISS_ORBIT_SCALE, mergeT));
+          issRoot.lookAt(livePose.ahead);
         }
 
         if (prog >= 1) {
           introRunning = false;
-          skyDome.visible = false;
-          pad.group.visible = false;
-          ascentClouds.group.visible = false;
-          rocket.root.visible = false;
-          rocket.stage1.visible = true;
-          rocket.sepFlashMat.opacity = 0;
-          warpLines.visible = false;
-          warpMat.opacity = 0;
-          stars.visible = true;
-          starMat.opacity = 0.85;
-          earthGroup.visible = true;
+          orbitLineMat.opacity = 0.28;
           earthGroup.scale.setScalar(1);
           earthGroup.position.set(0, 0.22, 0);
           haloUniforms.uCenter.value.copy(earthGroup.position);
@@ -1902,10 +1289,6 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         return;
       }
 
-      // Ensure intro-only assets stay hidden outside launch
-      skyDome.visible = false;
-      pad.group.visible = false;
-      ascentClouds.group.visible = false;
       earthGroup.visible = true;
       stars.visible = true;
 
@@ -1918,8 +1301,9 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       }
 
       reticleGroup.visible = p.mode === 'city';
-      sat.group.visible = p.mode === 'city' || p.mode === 'asteroids';
+      issRoot.visible = (p.mode === 'city' || p.mode === 'asteroids') && !p.horizonMode;
       satOrbit.obj.visible = p.mode === 'city' || p.mode === 'asteroids';
+      (satOrbit.obj.material as THREE.LineBasicMaterial).opacity = 0.28;
       ambientOrbit.obj.visible = p.mode !== 'asteroids';
 
       // B2: Smooth cross-fade for dataset-specific 3D layers
@@ -2043,14 +1427,12 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
         ringOuterMat.opacity = prefersReduced ? 0.7 : 0.35 + (1.12 - pOuter) * 0.9;
       }
 
-      if (sat.group.visible) {
-        const idx = Math.floor((((elapsed * 0.22) % (Math.PI * 2)) / (Math.PI * 2)) * satOrbit.points.length);
-        const nextIdx = (idx + 2) % satOrbit.points.length;
-        const pt = satOrbit.points[idx].clone().applyEuler(satOrbit.obj.rotation);
-        const ahead = satOrbit.points[nextIdx].clone().applyEuler(satOrbit.obj.rotation);
-        sat.group.position.copy(pt);
-        sat.group.lookAt(ahead);
-        sat.beaconMat.color.setHex(Math.sin(elapsed * 6) > 0 ? 0xeef4fc : 0x5cc8ff);
+      if (issRoot.visible) {
+        const pose = getOrbitPose(elapsed);
+        issRoot.position.copy(pose.pos);
+        issRoot.scale.setScalar(ISS_ORBIT_SCALE);
+        issRoot.lookAt(pose.ahead);
+        proceduralSat.beaconMat.color.setHex(Math.sin(elapsed * 5) > 0 ? 0xeef4fc : 0x5cc8ff);
       }
 
       if (ambientOrbit.obj.visible) {
@@ -2133,9 +1515,9 @@ export default function SpaceScene3D(props: SpaceScene3DProps) {
       proceduralTex.dispose();
       loadedRealTex?.dispose();
       loadedCloudTex?.dispose();
-      puffTex.dispose();
       sunGlowTex.dispose();
-      rocket.rollTex.dispose();
+      if (issModelRoot) disposeObjectTree(issModelRoot);
+      dracoLoader.dispose();
       for (const geo of createdGeos) geo.dispose();
       for (const mat of createdMats) mat.dispose();
       renderer.dispose();

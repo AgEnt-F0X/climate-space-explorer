@@ -699,3 +699,11 @@ Hackathon submission log. One entry per milestone commit. No secrets are recorde
 - Added a cinematic progress slider driven by app/font readiness, WebGL initialization, and Earth/cloud/Milky Way texture completion; the intro starts after 100%.
 - Preserved reduced-motion behavior and lets the site start with its fallback backdrop if WebGL is unavailable.
 - Checks: `npm.cmd run typecheck` ok, `npm.cmd run build` ok (existing 500 kB chunk warning), `npx.cmd vitest run --reporter=dot --testTimeout=60000 --hookTimeout=60000 --isolate=false --maxWorkers=1` 143/143 passed.
+
+## Phase 27 — Fix Over-Eager Q&A Refusals & Polish AskThisChart
+- Replaced the narrow `qaRule` in `server/explainCore.ts` to require 1–3 grounded analytical sentences, explicitly classify interpretive science questions as on-topic, and restrict `"This dataset doesn't cover that."` to genuinely unrelated topics or hidden-year spoilers.
+- Added `REFUSAL_PATTERN` / `ON_TOPIC_HINT` safety net in `verifyAndGroundResponse` (`server/explainCore.ts`) using `isOffTopicQuestion` from `../shared/explainPayload.js` to override false model refusals on relevant questions and enrich bare `<12`-char fragments with `fallback.answer`.
+- Expanded `collectAllowedNumbers` in `shared/explainPayload.ts` with safe derived span/spread/variance-pct metrics and added dedicated peak/warmest, lowest/coldest, and improved `natural|variation|cycle` fallback branches in `buildDeterministicFallback`.
+- Unslopped `src/components/panel/AskThisChart.tsx` to match the obsidian dossier palette (`rounded-2xl border border-line bg-raised/85`, `caption-label`, quiet dot status pill preserving `Work in progress`, `obs-btn-primary` send button, rounded-full starter chips).
+- Added regression test in `src/test/explainCore.test.ts` covering false refusal override, off-topic/spoiler preservation, and peak fallback phrasing.
+- Checks: `tsc --noEmit` ok, `vitest` 141/141 passed pre-rebase (re-verified post-rebase below), `build` ok.

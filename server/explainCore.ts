@@ -10,6 +10,7 @@ import {
   MAX_BODY_BYTES,
   buildDeterministicFallback,
   collectAllowedNumbers,
+  isOffTopicQuestion,
   requestedJargonHeaders,
   sanitizeExplainRequest,
 } from '../shared/explainPayload.js';
@@ -179,7 +180,11 @@ function buildSystemPrompt(req: ExplainRequest): string {
 
   const qaRule =
     req.kind === 'qa'
-      ? 'For questions: if the question is off-topic or asks about anything outside this dataset or visible years, set answer to "This dataset doesn\'t cover that.".'
+      ? [
+          'For "answer": write 1–3 clear, complete sentences directly answering req.question using the provided stats, linear trend (slopePerDecade, rSquared), recent trend, standard deviation (sd), peak/low values, correlations, event pins, or sketch score. Never reply with just a bare number or year (e.g. never just "2010" — include the value and brief context).',
+          'IMPORTANT: Interpretive questions about the chart — such as "Is this natural variation?", "Why is it rising?", "Is warming accelerating?", "How unusual is the peak?", "What does this trend mean?", or comparisons across the visible years — ARE ON-TOPIC. Answer them thoughtfully from the statistical evidence in the payload (for example, comparing steady multi-decade slope + R² against year-to-year standard deviation / short cycles, and noting when a single series cannot prove causation alone).',
+          'ONLY set answer to "This dataset doesn\'t cover that." if the user asks about a completely unrelated topic (recipes, sports, crypto, movies, coding, politics, general trivia) OR asks about hidden years after dataset.to while dataset.phase is "draw-hidden".',
+        ].join(' ')
       : '';
 
   return [
@@ -361,6 +366,10 @@ async function callOpenAiCompatible(
   return typeof content === 'string' ? content : null;
 }
 
+const REFUSAL_PATTERN = /^this dataset doesn['’]t cover that\.?$/i;
+const ON_TOPIC_HINT =
+  /\b(natural|variation|variability|cycle|trend|warm|warmest|hot|hottest|cold|coldest|cool|peak|high|highest|low|lowest|max|min|average|avg|mean|median|change|shift|slope|rate|decade|fast|faster|accelerat|slow|recent|cause|why|co2|carbon|greenhouse|sun|sunspot|solar|asteroid|moon|lunar|orbit|spike|dip|drop|anomaly|outlier|unusual|normal|guess|sketch|score|bias|gap|year|decade|record|data|chart|graph|series|temperature|climate|correlat|compare|start|end|since|born|19\d{2}|20\d{2})\b/i;
+
 /**
  * Applies Grounding Guard v2:
  * - If a single bullet fails, replace just that bullet with the matching template bullet.
@@ -414,12 +423,31 @@ export function verifyAndGroundResponse(rawText: string | null, req: ExplainRequ
       ? takeaway
       : fallback.takeaway;
 
-  const groundedAnswer =
-    req.kind === 'qa'
-      ? answer && sentencePassesGrounding(answer, allowedNumbers, windowRange, pinYears)
-        ? answer
-        : fallback.answer
-      : undefined;
+  let groundedAnswer: string | undefined;
+  if (req.kind === 'qa') {
+    const q = req.question ?? '';
+    const isRefusal = !!answer && REFUSAL_PATTERN.test(answer);
+    const datasetWords = `${req.dataset.title} ${req.dataset.seriesLabel}`
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3);
+    const qLower = q.toLowerCase();
+    const mentionsDataset = datasetWords.some((w) => qLower.includes(w));
+    const isFalseRefusal =
+      isRefusal &&
+      q.length > 0 &&
+      !isOffTopicQuestion(q, req) &&
+      (ON_TOPIC_HINT.test(q) || mentionsDataset);
+    const isTerseFragment = !answer || answer.length < 12;
+
+    if (isFalseRefusal || isTerseFragment) {
+      groundedAnswer = fallback.answer;
+    } else if (sentencePassesGrounding(answer, allowedNumbers, windowRange, pinYears)) {
+      groundedAnswer = answer;
+    } else {
+      groundedAnswer = fallback.answer;
+    }
+  }
 
   const response: ExplainResponse = {
     headline,

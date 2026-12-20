@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react';
 import { Send } from 'lucide-react';
-import { Badge } from '../ui/primitives';
 import type { ExplainerSource, ExplainerStatus } from '../../hooks/useExplainer';
 
 interface Props {
@@ -29,17 +28,24 @@ export function AskThisChart({ chips, answer, status, source, masked, windowEnd,
   };
 
   return (
-    <section aria-label="Ask this chart" className="border border-white/15 bg-black/70 p-3.5">
+    <section aria-label="Ask this chart" className="rounded-2xl border border-line bg-raised/85 p-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="telemetry-eyebrow">Ask this chart</h3>
-        {answer &&
-          (status === 'enhancing' ? (
-            <Badge tone="accent" className="animate-pulse">◌ Enhancing</Badge>
-          ) : source === 'ai' ? (
-            <Badge tone="ok">● AI · Gemini</Badge>
-          ) : (
-            <Badge tone="solar">○ Work in progress</Badge>
-          ))}
+        <h3 className="caption-label text-subtle">Ask this chart</h3>
+        {answer && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] font-medium text-muted">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                status === 'enhancing'
+                  ? 'bg-accent animate-pulse'
+                  : source === 'ai'
+                    ? 'bg-ok'
+                    : 'bg-solar'
+              }`}
+              aria-hidden="true"
+            />
+            {status === 'enhancing' ? 'Enhancing' : source === 'ai' ? 'AI · Gemini' : 'Work in progress'}
+          </span>
+        )}
       </div>
 
       <form onSubmit={handleSubmit} className="mt-2.5 flex items-center gap-1.5">
@@ -50,13 +56,13 @@ export function AskThisChart({ chips, answer, status, source, masked, windowEnd,
           maxLength={200}
           placeholder={masked ? `Ask about ${windowEnd} or earlier…` : 'Ask a question about this dataset…'}
           aria-label="Ask a question about this chart"
-          className="min-w-0 flex-1 border border-white/20 bg-black px-3 py-2 text-xs text-ink outline-none transition-colors placeholder:text-muted/60 focus:border-accent"
+          className="min-w-0 flex-1 rounded-xl border border-line bg-canvas/80 px-3 py-2 text-xs text-ink outline-none transition-colors placeholder:text-subtle focus:border-line-strong"
         />
         <button
           type="submit"
           disabled={draft.trim().length === 0}
           aria-label="Submit question"
-          className="inline-flex shrink-0 items-center justify-center bg-accent p-2 text-black transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="obs-btn-primary inline-flex shrink-0 items-center justify-center p-2 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Send size={14} aria-hidden="true" />
         </button>
@@ -68,7 +74,7 @@ export function AskThisChart({ chips, answer, status, source, masked, windowEnd,
             key={chip}
             type="button"
             onClick={() => submit(chip)}
-            className="border border-white/15 bg-black/80 px-2.5 py-1 text-left font-mono text-[10px] text-muted transition-colors hover:border-accent/60 hover:text-accent"
+            className="rounded-full border border-line bg-white/[0.04] px-3 py-1 text-left font-mono text-[11px] text-muted transition-colors hover:border-line-strong hover:bg-white/[0.08] hover:text-ink"
           >
             {chip}
           </button>
@@ -76,7 +82,7 @@ export function AskThisChart({ chips, answer, status, source, masked, windowEnd,
       </div>
 
       {answer && (
-        <div role="status" className="mt-3 border border-accent/35 bg-accent/5 px-3 py-2.5 text-xs leading-5 text-ink">
+        <div role="status" className="mt-3 rounded-xl border border-line-strong bg-canvas/70 px-3.5 py-3 text-xs leading-5 text-ink">
           {answer}
         </div>
       )}

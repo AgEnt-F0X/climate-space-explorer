@@ -424,6 +424,15 @@ export function collectAllowedNumbers(req: ExplainRequest): number[] {
   push(stats.last.x);
   push(stats.last.y);
   push(stats.last.y - stats.first.y);
+  push(stats.last.x - stats.first.x);
+  push(stats.max.y - stats.min.y);
+  push(stats.max.y - stats.mean);
+  push(stats.mean - stats.min.y);
+  push(stats.regression.rSquared * 100);
+  if (stats.regressionRecent) {
+    push(stats.regressionRecent.to - stats.regressionRecent.from);
+    push(stats.regressionRecent.rSquared * 100);
+  }
 
   const pushReg = (reg: Regression | null) => {
     if (!reg) return;
@@ -622,10 +631,11 @@ export function buildDeterministicFallback(req: ExplainRequest): ExplainResponse
       const corrNote = stats.correlations
         .map((c) => `${c.label}: r = ${c.rAll !== null ? c.rAll.toFixed(2) : 'n/a'}`)
         .join('; ');
+      const direction = stats.regression.slopePerDecade >= 0 ? 'upward' : 'downward';
       const answer =
         stats.regression.rSquared >= 0.7
           ? `A single 11-year solar cycle oscillates up and down, whereas ${subject} shows a sustained ${rate}/decade trend (R² = ${r2}) across ${from}–${to}.`
-          : `${subject} shows a ${rate}/decade linear fit (R² = ${r2}) across ${from}–${to}, so short swings dominate the year-to-year wiggle.`;
+          : `${subject} shows a ${rate}/decade ${direction} linear trend (R² = ${r2}) alongside ±${fmtVal(stats.sd, unit)} year-to-year variability across ${from}–${to}. Short swings reflect natural weather/cycle variability, while the multi-decade slope tracks the underlying directional shift.`;
       return {
         headline: 'Trend vs. natural cycles',
         bullets: [
@@ -662,6 +672,36 @@ export function buildDeterministicFallback(req: ExplainRequest): ExplainResponse
           `Rate of change: ${rate} per decade (R² = ${r2}).`,
         ],
         takeaway: 'An upward count mostly reflects modern survey telescopes spotting smaller passers-by.',
+        answer,
+        source: 'fallback',
+      };
+    }
+
+    if (/\b(warmest|hottest|highest|peak|maximum|max)\b/i.test(question)) {
+      const answer = `The highest value in ${from}–${to} was ${peakVal} in ${peakYear}, compared with a series average of ${fmtVal(stats.mean, unit)} and a ${rate}/decade trend (R² = ${r2}).`;
+      return {
+        headline: `Peak in ${peakYear}: ${peakVal}`,
+        bullets: [
+          `Highest value: ${peakVal} in ${peakYear}.`,
+          `Series average: ${fmtVal(stats.mean, unit)}; linear trend: ${rate}/decade (R² = ${r2}).`,
+        ],
+        takeaway: `All numbers come directly from the visible ${from}–${to} record.`,
+        answer,
+        source: 'fallback',
+      };
+    }
+
+    if (/\b(coldest|coolest|lowest|minimum|min)\b/i.test(question)) {
+      const lowYear = Math.round(stats.min.x);
+      const lowVal = fmtVal(stats.min.y, unit);
+      const answer = `The lowest value in ${from}–${to} was ${lowVal} in ${lowYear}, compared with a series average of ${fmtVal(stats.mean, unit)} and a peak of ${peakVal} in ${peakYear}.`;
+      return {
+        headline: `Low in ${lowYear}: ${lowVal}`,
+        bullets: [
+          `Lowest value: ${lowVal} in ${lowYear}.`,
+          `Series average: ${fmtVal(stats.mean, unit)}; peak: ${peakVal} in ${peakYear}.`,
+        ],
+        takeaway: `All numbers come directly from the visible ${from}–${to} record.`,
         answer,
         source: 'fallback',
       };

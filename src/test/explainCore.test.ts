@@ -145,6 +145,56 @@ describe('Payload builder & deterministic fallback', () => {
     const iplRes = buildFallbackExplainer({ ...offTopicReq, question: 'Who won the IPL?' });
     expect(iplRes.answer).toBe("This dataset doesn't cover that.");
   });
+
+  it('overrides false Q&A refusals on science questions, preserves off-topic/spoiler refusals, and returns full peak sentences', () => {
+    const ds = buildCityDataset();
+    const series = ds.series[0];
+    const stats = summarizeSeries(series.points, { seriesId: series.meta.id, unit: series.meta.unit });
+
+    const makeQaReq = (question: string, phase: 'explore' | 'draw-hidden' = 'explore', windowEnd = 2025) =>
+      buildExplainerPayload({
+        kind: 'qa',
+        tier: 'student',
+        dataset: ds,
+        series,
+        stats,
+        phase,
+        windowStart: 1950,
+        windowEnd,
+        question,
+      });
+
+    const falseRefusalJson = JSON.stringify({
+      headline: `${series.meta.label} (1950–2025)`,
+      bullets: ['Linear trend across 1950–2025.'],
+      takeaway: 'Check the trend.',
+      answer: "This dataset doesn't cover that.",
+    });
+
+    // Valid science question must never be falsely refused
+    const natVarRes = verifyAndGroundResponse(falseRefusalJson, makeQaReq('Is this natural variation?'));
+    expect(natVarRes.answer).not.toBe("This dataset doesn't cover that.");
+    expect(natVarRes.answer!.length).toBeGreaterThan(20);
+
+    // Truly off-topic question stays refused
+    const pastaRes = verifyAndGroundResponse(falseRefusalJson, makeQaReq('Give me a pasta recipe'));
+    expect(pastaRes.answer).toBe("This dataset doesn't cover that.");
+
+    // Hidden-year spoiler question during draw-hidden stays refused
+    const spoilerJson = JSON.stringify({
+      headline: `${series.meta.label} (1950–1995)`,
+      bullets: ['Linear trend across 1950–1995.'],
+      takeaway: 'Check the trend.',
+      answer: "This dataset doesn't cover that.",
+    });
+    const spoilerRes = verifyAndGroundResponse(spoilerJson, makeQaReq('What happened in 2023?', 'draw-hidden', 1995));
+    expect(spoilerRes.answer).toBe("This dataset doesn't cover that.");
+
+    // Peak question fallback returns a full contextual sentence
+    const peakFb = buildDeterministicFallback(makeQaReq('Which year was warmest?'));
+    expect(peakFb.answer).toContain('The highest value in 1950–2025 was');
+    expect(peakFb.answer).toContain('series average');
+  });
 });
 
 describe('reasoning_effort handling & HTTP hardening', () => {
